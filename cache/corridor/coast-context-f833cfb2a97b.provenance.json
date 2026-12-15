@@ -1,0 +1,9 @@
+{
+  "endpoint": "https://ovp.dresel.systems/api-sa/interpreter",
+  "query": "[out:json][timeout:180];(nwr[\"natural\"~\"^(coastline)$\"](-26.0,-48.75,-25.4,-48.2););out body;>;out skel qt;",
+  "sha256": "4ada3c53c1638834857eaa6231d44566596c7ea1333ffcc5d6873883bbff28fd",
+  "snapshot": {
+    "timestamp_osm_base": "2026-12-12T21:21:21Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  }
+}

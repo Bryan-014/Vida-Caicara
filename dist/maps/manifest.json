@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "regionId": "matinhos",
+  "coordinateSystem": "EPSG:31982",
+  "unit": "meters",
+  "globalOrigin": [746096.464, 7141176.729],
+  "sectors": [
+    {
+      "id": "matinhos-praia-central",
+      "name": "Matinhos · Praia Central",
+      "path": "/maps/sectors/matinhos-praia-central.json",
+      "geographicBounds": { "west": -48.545, "south": -25.827, "east": -48.527, "north": -25.811 },
+      "projectedBounds": { "minEast": 746096.464, "maxEast": 747934.883, "minNorth": 7141142.889, "maxNorth": 7142949.600 },
+      "projectedOrigin": [746096.464, 7141176.729],
+      "elevation": { "source": "Copernicus DEM GLO-30 Public, 2021 release", "resolutionMeters": 30, "verticalDatum": "EGM2008 (EPSG:3855)" },
+      "layers": ["terrain", "roads", "buildings", "vegetation", "water", "pointsOfInterest"],
+      "sources": [
+        { "name": "OpenStreetMap", "license": "ODbL-1.0", "attribution": "© OpenStreetMap contributors" },
+        { "name": "Microsoft Global ML Building Footprints, release 2026-11-12", "license": "CDLA-Permissive-2.0", "attribution": "Microsoft Global ML Building Footprints, release 2026-11-12" },
+        { "name": "Copernicus DEM GLO-30", "license": "Copernicus DEM public data terms", "attribution": "Copernicus DEM GLO-30 Public, 2021 release" }
+      ],
+      "generatedAt": "2026-12-12T03:59:56.972225+00:00",
+      "neighbors": []
+    },
+    {
+      "id": "matinhos-urbano-expandido",
+      "name": "Matinhos · Faixa Urbana Expandida",
+      "path": "/maps/sectors/matinhos-urbano-expandido.json",
+      "geographicBounds": { "west": -48.575, "south": -25.865, "east": -48.505, "north": -25.785 },
+      "projectedBounds": { "minEast": 743010.309, "maxEast": 750196.031, "minNorth": 7136890.532, "maxNorth": 7145886.294 },
+      "projectedOrigin": [746096.464, 7141176.729],
+      "elevation": { "source": "Copernicus DEM GLO-30 Public, 2021 release", "resolutionMeters": 30, "verticalDatum": "EGM2008 (EPSG:3855)" },
+      "layers": ["terrain", "roads", "buildings", "vegetation", "water", "pointsOfInterest"],
+      "sources": [
+        { "name": "OpenStreetMap", "license": "ODbL-1.0", "attribution": "© OpenStreetMap contributors" },
+        { "name": "Microsoft Global ML Building Footprints, release 2026-11-12", "license": "CDLA-Permissive-2.0", "attribution": "Microsoft Global ML Building Footprints, release 2026-11-12" },
+        { "name": "Copernicus DEM GLO-30", "license": "Copernicus DEM public data terms", "attribution": "Copernicus DEM GLO-30 Public, 2021 release" }
+      ],
+      "generatedAt": "2026-12-12T04:12:45.282336+00:00",
+      "neighbors": []
+    }
+  ]
+}

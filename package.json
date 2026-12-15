@@ -1,0 +1,36 @@
+{
+  "name": "vida-caicara",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "benchmark:spatial": "vite-node tools/benchmark/spatial-cells.ts",
+    "benchmark:hlod": "vite-node tools/benchmark/hlod-selection.ts",
+    "benchmark:streaming": "vite-node tools/benchmark/world-streaming.ts",
+    "geo:streaming": "python3 tools/geo-pipeline/streaming.py public/maps/sectors/matinhos-praia-central.json public/maps/streaming/matinhos-praia-central && python3 tools/geo-pipeline/streaming.py public/maps/sectors/matinhos-urbano-expandido.json public/maps/streaming/matinhos-urbano-expandido",
+    "geo:surfaces": ".venv-geo/bin/python tools/geo-pipeline/surface_cover.py",
+    "benchmark:materials": "vite-node tools/benchmark/surface-materials.ts"
+  },
+  "dependencies": {
+    "@react-three/drei": "^10.7.6",
+    "@react-three/fiber": "^9.3.0",
+    "@react-three/rapier": "^2.2.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/three": "^0.180.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "jsdom": "^31.3.0",
+    "typescript": "~5.9.2",
+    "vite": "^7.1.7",
+    "vitest": "^3.2.4"
+  }
+}

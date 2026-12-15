@@ -1,0 +1,9 @@
+{
+  "endpoint": "https://ovp.dresel.systems/api-sa/interpreter",
+  "query": "[out:json][timeout:180];(nwr[\"building\"](-25.62,-48.61,-25.48,-48.43);nwr[\"highway\"](-25.62,-48.61,-25.48,-48.43);nwr[\"natural\"~\"^(coastline|wood|water|wetland|beach|scrub)$\"](-25.62,-48.61,-25.48,-48.43);nwr[\"water\"](-25.62,-48.61,-25.48,-48.43);nwr[\"waterway\"~\"^(river|canal|stream)$\"](-25.62,-48.61,-25.48,-48.43);nwr[\"landuse\"~\"^(forest|grass|meadow|recreation_ground)$\"](-25.62,-48.61,-25.48,-48.43);nwr[\"leisure\"~\"^(park|garden|pitch)$\"](-25.62,-48.61,-25.48,-48.43);nwr[\"amenity\"](-25.62,-48.61,-25.48,-48.43);nwr[\"tourism\"](-25.62,-48.61,-25.48,-48.43););out body;>;out skel qt;",
+  "sha256": "3d0372269309b4f21880fa5f44de9f559d1319d6b10ab7a25e549a290d5200cb",
+  "snapshot": {
+    "timestamp_osm_base": "2026-12-12T21:21:21Z",
+    "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+  }
+}

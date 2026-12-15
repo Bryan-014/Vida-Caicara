@@ -1,0 +1,366 @@
+{
+  "method": "Coarse DSM bilinear ray samples each 100m, eye AGL, target 10m AGL; no earth curvature, no GPU/frustum test. Equivalent views 5km south of each target.",
+  "technicalFinding": "Regional panorama previously had only elevation colors. Raster manifest absent for litoral-conectado; detailed urban HLOD limited to local streaming. New cover adds footprint-derived regional occupation without expanding detail loading.",
+  "rows": [
+    {
+      "name": "Guaratuba",
+      "position": [
+        -3006.939,
+        -5987.739
+      ],
+      "fromMatinhos": {
+        "2": {
+          "distanceMeters": 7873,
+          "maxDSMAboveRayMeters": 177.6,
+          "potentiallyOccluded": true
+        },
+        "100": {
+          "distanceMeters": 7873,
+          "maxDSMAboveRayMeters": 118.0,
+          "potentiallyOccluded": true
+        },
+        "500": {
+          "distanceMeters": 7873,
+          "maxDSMAboveRayMeters": 30.7,
+          "potentiallyOccluded": true
+        },
+        "1000": {
+          "distanceMeters": 7873,
+          "maxDSMAboveRayMeters": -21.8,
+          "potentiallyOccluded": false
+        },
+        "3000": {
+          "distanceMeters": 7873,
+          "maxDSMAboveRayMeters": -47.1,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 7873,
+          "maxDSMAboveRayMeters": -78.7,
+          "potentiallyOccluded": false
+        }
+      },
+      "equivalentSouthView": {
+        "2": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": 3.9,
+          "potentiallyOccluded": true
+        },
+        "100": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -11.6,
+          "potentiallyOccluded": false
+        },
+        "500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -19.6,
+          "potentiallyOccluded": false
+        },
+        "1000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -29.6,
+          "potentiallyOccluded": false
+        },
+        "3000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -69.6,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -119.6,
+          "potentiallyOccluded": false
+        }
+      },
+      "buildingPagesWithin2km": 13
+    },
+    {
+      "name": "Matinhos",
+      "position": [
+        846.001,
+        877.473
+      ],
+      "fromMatinhos": {
+        "2": {
+          "distanceMeters": 0,
+          "maxDSMAboveRayMeters": -6.0,
+          "potentiallyOccluded": false
+        },
+        "100": {
+          "distanceMeters": 0,
+          "maxDSMAboveRayMeters": -55.0,
+          "potentiallyOccluded": false
+        },
+        "500": {
+          "distanceMeters": 0,
+          "maxDSMAboveRayMeters": -255.0,
+          "potentiallyOccluded": false
+        },
+        "1000": {
+          "distanceMeters": 0,
+          "maxDSMAboveRayMeters": -505.0,
+          "potentiallyOccluded": false
+        },
+        "3000": {
+          "distanceMeters": 0,
+          "maxDSMAboveRayMeters": -1505.0,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 0,
+          "maxDSMAboveRayMeters": -2755.0,
+          "potentiallyOccluded": false
+        }
+      },
+      "equivalentSouthView": {
+        "2": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": 45.0,
+          "potentiallyOccluded": true
+        },
+        "100": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -11.8,
+          "potentiallyOccluded": false
+        },
+        "500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -19.8,
+          "potentiallyOccluded": false
+        },
+        "1000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -29.8,
+          "potentiallyOccluded": false
+        },
+        "3000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -69.8,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -119.8,
+          "potentiallyOccluded": false
+        }
+      },
+      "buildingPagesWithin2km": 17
+    },
+    {
+      "name": "Pontal do Paraná",
+      "position": [
+        10260.337,
+        17870.585
+      ],
+      "fromMatinhos": {
+        "2": {
+          "distanceMeters": 19427,
+          "maxDSMAboveRayMeters": -1.2,
+          "potentiallyOccluded": false
+        },
+        "100": {
+          "distanceMeters": 19427,
+          "maxDSMAboveRayMeters": -9.7,
+          "potentiallyOccluded": false
+        },
+        "500": {
+          "distanceMeters": 19427,
+          "maxDSMAboveRayMeters": -11.7,
+          "potentiallyOccluded": false
+        },
+        "1000": {
+          "distanceMeters": 19427,
+          "maxDSMAboveRayMeters": -14.3,
+          "potentiallyOccluded": false
+        },
+        "3000": {
+          "distanceMeters": 19427,
+          "maxDSMAboveRayMeters": -24.6,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 19427,
+          "maxDSMAboveRayMeters": -37.4,
+          "potentiallyOccluded": false
+        }
+      },
+      "equivalentSouthView": {
+        "2": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -2.2,
+          "potentiallyOccluded": false
+        },
+        "100": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -12.1,
+          "potentiallyOccluded": false
+        },
+        "500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -20.1,
+          "potentiallyOccluded": false
+        },
+        "1000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -30.1,
+          "potentiallyOccluded": false
+        },
+        "3000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -70.1,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -120.1,
+          "potentiallyOccluded": false
+        }
+      },
+      "buildingPagesWithin2km": 10
+    },
+    {
+      "name": "Paranaguá",
+      "position": [
+        4076.653,
+        34015.864
+      ],
+      "fromMatinhos": {
+        "2": {
+          "distanceMeters": 33295,
+          "maxDSMAboveRayMeters": 10.4,
+          "potentiallyOccluded": true
+        },
+        "100": {
+          "distanceMeters": 33295,
+          "maxDSMAboveRayMeters": -6.4,
+          "potentiallyOccluded": false
+        },
+        "500": {
+          "distanceMeters": 33295,
+          "maxDSMAboveRayMeters": -8.8,
+          "potentiallyOccluded": false
+        },
+        "1000": {
+          "distanceMeters": 33295,
+          "maxDSMAboveRayMeters": -11.6,
+          "potentiallyOccluded": false
+        },
+        "3000": {
+          "distanceMeters": 33295,
+          "maxDSMAboveRayMeters": -17.6,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 33295,
+          "maxDSMAboveRayMeters": -25.1,
+          "potentiallyOccluded": false
+        }
+      },
+      "equivalentSouthView": {
+        "2": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -2.5,
+          "potentiallyOccluded": false
+        },
+        "100": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -9.5,
+          "potentiallyOccluded": false
+        },
+        "500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -18.5,
+          "potentiallyOccluded": false
+        },
+        "1000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -28.5,
+          "potentiallyOccluded": false
+        },
+        "3000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -68.5,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -118.5,
+          "potentiallyOccluded": false
+        }
+      },
+      "buildingPagesWithin2km": 20
+    },
+    {
+      "name": "Ilha do Mel",
+      "position": [
+        23313.495,
+        27799.249
+      ],
+      "fromMatinhos": {
+        "2": {
+          "distanceMeters": 35065,
+          "maxDSMAboveRayMeters": 6.0,
+          "potentiallyOccluded": true
+        },
+        "100": {
+          "distanceMeters": 35065,
+          "maxDSMAboveRayMeters": 5.7,
+          "potentiallyOccluded": true
+        },
+        "500": {
+          "distanceMeters": 35065,
+          "maxDSMAboveRayMeters": 4.6,
+          "potentiallyOccluded": true
+        },
+        "1000": {
+          "distanceMeters": 35065,
+          "maxDSMAboveRayMeters": 3.1,
+          "potentiallyOccluded": true
+        },
+        "3000": {
+          "distanceMeters": 35065,
+          "maxDSMAboveRayMeters": -2.6,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 35065,
+          "maxDSMAboveRayMeters": -9.7,
+          "potentiallyOccluded": false
+        }
+      },
+      "equivalentSouthView": {
+        "2": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": 6.3,
+          "potentiallyOccluded": true
+        },
+        "100": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": 4.3,
+          "potentiallyOccluded": true
+        },
+        "500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -3.7,
+          "potentiallyOccluded": false
+        },
+        "1000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -13.7,
+          "potentiallyOccluded": false
+        },
+        "3000": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -53.7,
+          "potentiallyOccluded": false
+        },
+        "5500": {
+          "distanceMeters": 5000,
+          "maxDSMAboveRayMeters": -103.7,
+          "potentiallyOccluded": false
+        }
+      },
+      "buildingPagesWithin2km": 4
+    }
+  ]
+}

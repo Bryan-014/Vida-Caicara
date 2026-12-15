@@ -1,0 +1,14 @@
+
+> vida-caicara@0.1.0 benchmark:spatial
+> vite-node tools/benchmark/spatial-cells.ts
+
+
+Praia Central: 2532 edifícios, 605 vias, 90 posições de árvore
+{"cellSizeMeters":400,"cells":23,"roadFragments":740,"buildings":2532,"averageBuildingsPerCell":110.09,"maxBuildingsPerCell":258,"partitionMs":{"samples":[7.51,10.52,5.83,6.54,8.29],"mean":7.74,"standardDeviation":1.62,"median":7.51}}
+{"cellSizeMeters":800,"cells":8,"roadFragments":667,"buildings":2532,"averageBuildingsPerCell":316.5,"maxBuildingsPerCell":791,"partitionMs":{"samples":[2.41,3.26,2.65,2.25,1.75],"mean":2.46,"standardDeviation":0.49,"median":2.41}}
+{"cellSizeMeters":1200,"cells":5,"roadFragments":638,"buildings":2532,"averageBuildingsPerCell":506.4,"maxBuildingsPerCell":1513,"partitionMs":{"samples":[3.41,2.77,2.72,2.33,1.89],"mean":2.62,"standardDeviation":0.51,"median":2.72}}
+
+Faixa Urbana Expandida: 15027 edifícios, 2914 vias, 567 posições de árvore
+{"cellSizeMeters":400,"cells":194,"roadFragments":3711,"buildings":15027,"averageBuildingsPerCell":77.46,"maxBuildingsPerCell":376,"partitionMs":{"samples":[36.83,22.42,16,31.38,21.22],"mean":25.57,"standardDeviation":7.49,"median":22.42}}
+{"cellSizeMeters":800,"cells":68,"roadFragments":3332,"buildings":15027,"averageBuildingsPerCell":220.99,"maxBuildingsPerCell":1086,"partitionMs":{"samples":[15.94,24.69,29.94,15.9,17.31],"mean":20.76,"standardDeviation":5.63,"median":17.31}}
+{"cellSizeMeters":1200,"cells":39,"roadFragments":3173,"buildings":15027,"averageBuildingsPerCell":385.31,"maxBuildingsPerCell":1992,"partitionMs":{"samples":[13.41,17.56,13.25,14.57,14.79],"mean":14.71,"standardDeviation":1.55,"median":14.57}}

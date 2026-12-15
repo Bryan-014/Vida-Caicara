@@ -1,0 +1,89 @@
+{
+  "description": "CPU only; Low 1400m, fixed spawn, 800m cells, 1 warmup + 5 samples, no trees in either variant. Not FPS/GPU/real heap. Run without concurrent builds/tests.",
+  "results": [
+    {
+      "id": "matinhos-praia-central",
+      "position": {
+        "x": 941.547,
+        "z": -868.255
+      },
+      "rows": [
+        {
+          "label": "full",
+          "buildings": 2532,
+          "roads": 605,
+          "partitionMs": [
+            7.38757899999996,
+            8.026633000000004,
+            4.637539000000004,
+            4.919685999999956,
+            5.991759999999999
+          ]
+        },
+        {
+          "label": "streamed",
+          "buildings": 2532,
+          "roads": 605,
+          "partitionMs": [
+            2.7977189999999723,
+            2.8026590000000056,
+            3.272786999999994,
+            2.7457319999999754,
+            3.0067399999999793
+          ]
+        }
+      ],
+      "resources": {
+        "loaded": 27,
+        "preparing": 0,
+        "unloaded": 0,
+        "failed": 0,
+        "estimatedBytes": 3686444,
+        "requests": 0
+      },
+      "baseBytes": 96613
+    },
+    {
+      "id": "matinhos-urbano-expandido",
+      "position": {
+        "x": 545.969,
+        "z": -273.684
+      },
+      "rows": [
+        {
+          "label": "full",
+          "buildings": 15027,
+          "roads": 2914,
+          "partitionMs": [
+            33.324487999999974,
+            14.86461399999996,
+            16.808718,
+            9.66715899999997,
+            9.78217399999994
+          ]
+        },
+        {
+          "label": "streamed",
+          "buildings": 7915,
+          "roads": 1782,
+          "partitionMs": [
+            7.7310699999999315,
+            7.276630999999952,
+            6.239282000000003,
+            6.70765700000004,
+            5.42335700000001
+          ]
+        }
+      ],
+      "resources": {
+        "loaded": 50,
+        "preparing": 0,
+        "unloaded": 104,
+        "failed": 0,
+        "estimatedBytes": 11343728,
+        "requests": 0
+      },
+      "baseBytes": 1053697
+    }
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "generatedAt": "2026-12-14T03:46:45.322441+00:00",
+  "areaKm2": 1111.9857801741919,
+  "gridSpacingMeters": 30,
+  "blockCells": 32,
+  "regions": [
+    {
+      "id": "guaratuba",
+      "name": "Guaratuba",
+      "position": [
+        -3006.939,
+        -5987.739
+      ],
+      "elevation": 7.469234376332688
+    },
+    {
+      "id": "matinhos",
+      "name": "Matinhos",
+      "position": [
+        846.001,
+        877.473
+      ],
+      "elevation": 4.629876063203906
+    },
+    {
+      "id": "pontal-do-parana",
+      "name": "Pontal do Paraná",
+      "position": [
+        10260.337,
+        17870.585
+      ],
+      "elevation": 1.9319519283285203
+    },
+    {
+      "id": "paranagua",
+      "name": "Paranaguá",
+      "position": [
+        4076.653,
+        34015.864
+      ],
+      "elevation": 6.647447026891877
+    },
+    {
+      "id": "ilha-do-mel",
+      "name": "Ilha do Mel",
+      "position": [
+        23313.495,
+        27799.249
+      ],
+      "elevation": 13.500851025619182
+    }
+  ],
+  "sectors": 23,
+  "terrainPages": 1328,
+  "resources": 1151,
+  "counts": {
+    "buildings": 17814,
+    "roads": 7497,
+    "vegetation": 974,
+    "water": 713,
+    "pointsOfInterest": 666
+  },
+  "oceanKm2": 516.0747847329762,
+  "oceanPolygons": 4,
+  "sourcePreserved": true
+}

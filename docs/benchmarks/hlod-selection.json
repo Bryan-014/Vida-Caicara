@@ -1,0 +1,305 @@
+{
+  "description": "CPU selection only; no frustum, no rendering, no FPS/GPU claims. Fixed spawn X/Z, 6500m view, balanced, 58deg, 720px. One warmup and three samples.",
+  "rows": [
+    {
+      "sector": "matinhos-praia-central",
+      "altitudeAGL": 2,
+      "legacyCandidates": 2532,
+      "hlodIndividual": 1375,
+      "reductionPercent": 45.695102685624015,
+      "lods": [
+        221,
+        1066,
+        88,
+        0,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 800,
+        "screen": 357
+      },
+      "cpuMs": [
+        1.6261250000000018,
+        1.3426139999999123,
+        1.7682200000001558
+      ],
+      "groups": 231
+    },
+    {
+      "sector": "matinhos-praia-central",
+      "altitudeAGL": 100,
+      "legacyCandidates": 2532,
+      "hlodIndividual": 1362,
+      "reductionPercent": 46.20853080568721,
+      "lods": [
+        183,
+        1089,
+        90,
+        0,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 819,
+        "screen": 351
+      },
+      "cpuMs": [
+        1.5180219999999736,
+        1.3765069999999469,
+        2.0536749999998847
+      ],
+      "groups": 231
+    },
+    {
+      "sector": "matinhos-praia-central",
+      "altitudeAGL": 500,
+      "legacyCandidates": 2532,
+      "hlodIndividual": 939,
+      "reductionPercent": 62.914691943127956,
+      "lods": [
+        0,
+        798,
+        141,
+        0,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 1189,
+        "screen": 404
+      },
+      "cpuMs": [
+        1.0151299999999992,
+        1.231185000000096,
+        1.3101930000000266
+      ],
+      "groups": 231
+    },
+    {
+      "sector": "matinhos-praia-central",
+      "altitudeAGL": 1000,
+      "legacyCandidates": 2532,
+      "hlodIndividual": 369,
+      "reductionPercent": 85.42654028436019,
+      "lods": [
+        0,
+        0,
+        369,
+        0,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 2153,
+        "screen": 10
+      },
+      "cpuMs": [
+        1.1189449999999397,
+        1.0208110000000943,
+        1.0295069999999669
+      ],
+      "groups": 231
+    },
+    {
+      "sector": "matinhos-praia-central",
+      "altitudeAGL": 3000,
+      "legacyCandidates": 2532,
+      "hlodIndividual": 36,
+      "reductionPercent": 98.5781990521327,
+      "lods": [
+        0,
+        0,
+        0,
+        36,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 2487,
+        "screen": 9
+      },
+      "cpuMs": [
+        1.175711000000092,
+        1.329199000000017,
+        1.2998340000001463
+      ],
+      "groups": 231
+    },
+    {
+      "sector": "matinhos-praia-central",
+      "altitudeAGL": 5500,
+      "legacyCandidates": 2532,
+      "hlodIndividual": 0,
+      "reductionPercent": 100,
+      "lods": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 2532,
+        "screen": 0
+      },
+      "cpuMs": [
+        0.6431339999999182,
+        0.457307000000128,
+        0.34327299999995375
+      ],
+      "groups": 231
+    },
+    {
+      "sector": "matinhos-urbano-expandido",
+      "altitudeAGL": 2,
+      "legacyCandidates": 15027,
+      "hlodIndividual": 1994,
+      "reductionPercent": 86.73055167365409,
+      "lods": [
+        233,
+        1218,
+        524,
+        19,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 12484,
+        "screen": 549
+      },
+      "cpuMs": [
+        2.354287999999997,
+        3.6555140000000392,
+        2.8751230000000305
+      ],
+      "groups": 1309
+    },
+    {
+      "sector": "matinhos-urbano-expandido",
+      "altitudeAGL": 100,
+      "legacyCandidates": 15027,
+      "hlodIndividual": 1976,
+      "reductionPercent": 86.85033606175551,
+      "lods": [
+        201,
+        1231,
+        525,
+        19,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 12501,
+        "screen": 550
+      },
+      "cpuMs": [
+        3.966186000000107,
+        2.5218810000001213,
+        7.556397999999945
+      ],
+      "groups": 1309
+    },
+    {
+      "sector": "matinhos-urbano-expandido",
+      "altitudeAGL": 500,
+      "legacyCandidates": 15027,
+      "hlodIndividual": 1451,
+      "reductionPercent": 90.34404738138018,
+      "lods": [
+        0,
+        850,
+        580,
+        21,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 12983,
+        "screen": 593
+      },
+      "cpuMs": [
+        2.6038049999999657,
+        3.12252599999988,
+        2.9541099999999005
+      ],
+      "groups": 1309
+    },
+    {
+      "sector": "matinhos-urbano-expandido",
+      "altitudeAGL": 1000,
+      "legacyCandidates": 15027,
+      "hlodIndividual": 689,
+      "reductionPercent": 95.41491981100685,
+      "lods": [
+        0,
+        0,
+        665,
+        24,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 14176,
+        "screen": 162
+      },
+      "cpuMs": [
+        4.2429839999999786,
+        3.542993000000024,
+        3.708452999999963
+      ],
+      "groups": 1309
+    },
+    {
+      "sector": "matinhos-urbano-expandido",
+      "altitudeAGL": 3000,
+      "legacyCandidates": 15027,
+      "hlodIndividual": 70,
+      "reductionPercent": 99.53417182405005,
+      "lods": [
+        0,
+        0,
+        0,
+        70,
+        0
+      ],
+      "reasons": {
+        "distance": 0,
+        "relevance": 14922,
+        "screen": 35
+      },
+      "cpuMs": [
+        5.286937999999964,
+        3.3405049999998937,
+        4.59977200000003
+      ],
+      "groups": 1309
+    },
+    {
+      "sector": "matinhos-urbano-expandido",
+      "altitudeAGL": 5500,
+      "legacyCandidates": 15027,
+      "hlodIndividual": 0,
+      "reductionPercent": 100,
+      "lods": [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "reasons": {
+        "distance": 1669,
+        "relevance": 13358,
+        "screen": 0
+      },
+      "cpuMs": [
+        3.805804999999964,
+        3.914097999999967,
+        3.760259000000133
+      ],
+      "groups": 1309
+    }
+  ]
+}

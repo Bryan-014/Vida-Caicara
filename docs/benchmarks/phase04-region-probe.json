@@ -1,0 +1,156 @@
+[
+  {
+    "endpoint": "https://ovp.dresel.systems/api-sa/interpreter",
+    "data": {
+      "version": 0.6,
+      "generator": "Overpass API 0.7.62.11 87bfad18",
+      "osm3s": {
+        "timestamp_osm_base": "2026-12-12T21:21:21Z",
+        "copyright": "The data included in this document is from www.openstreetmap.org. The data is made available under ODbL."
+      },
+      "elements": [
+        {
+          "type": "way",
+          "id": 10793369,
+          "bounds": {
+            "minlat": -25.5762793,
+            "minlon": -48.3824434,
+            "maxlat": -25.4925995,
+            "maxlon": -48.2895493
+          },
+          "tags": {
+            "GNS:id": "-654828",
+            "name": "Ilha do Mel",
+            "name:ar": "إيليا دو ميل",
+            "name:en": "Honey Island",
+            "name:he": "איליה דו מל (אי־הדבש)",
+            "natural": "coastline",
+            "place": "island",
+            "source": "Maxar Premium Imagery (2023)",
+            "wikidata": "Q629824",
+            "wikimedia_commons": "Category:Ilha do Mel (Paraná)",
+            "wikipedia": "pt:Ilha do Mel (Paraná)"
+          }
+        },
+        {
+          "type": "relation",
+          "id": 297484,
+          "bounds": {
+            "minlat": -25.9841062,
+            "minlon": -48.9929253,
+            "maxlat": -25.5971403,
+            "maxlon": -48.5495684
+          },
+          "tags": {
+            "IBGE:GEOCODIGO": "4109609",
+            "admin_level": "8",
+            "boundary": "administrative",
+            "name": "Guaratuba",
+            "place": "municipality",
+            "population": "42062",
+            "population:date": "2023-08-31",
+            "source": "IBGE",
+            "source:population": "IBGE, DOU de 31/08/2023",
+            "type": "boundary",
+            "wikidata": "Q1779983",
+            "wikipedia": "pt:Guaratuba"
+          }
+        },
+        {
+          "type": "relation",
+          "id": 297491,
+          "bounds": {
+            "minlat": -25.7341226,
+            "minlon": -48.7041148,
+            "maxlat": -25.365,
+            "maxlon": -48.276
+          },
+          "tags": {
+            "IBGE:GEOCODIGO": "4118204",
+            "admin_level": "8",
+            "boundary": "administrative",
+            "name": "Paranaguá",
+            "place": "municipality",
+            "population": "145829",
+            "population:date": "2023-08-31",
+            "source": "IBGE",
+            "source:population": "IBGE, DOU de 31/08/2023",
+            "type": "boundary",
+            "wikidata": "Q503852",
+            "wikipedia": "pt:Paranaguá"
+          }
+        },
+        {
+          "type": "relation",
+          "id": 297610,
+          "bounds": {
+            "minlat": -25.8532282,
+            "minlon": -48.638267,
+            "maxlat": -25.699397,
+            "maxlon": -48.4771124
+          },
+          "tags": {
+            "IBGE:GEOCODIGO": "4115705",
+            "admin_level": "8",
+            "boundary": "administrative",
+            "name": "Matinhos",
+            "name:ar": "ماتينيوس",
+            "name:en": "Matinhos",
+            "name:he": "מטיניוס",
+            "place": "municipality",
+            "population": "39259",
+            "population:date": "2023-08-31",
+            "postal_code": "83260-000",
+            "source": "IBGE",
+            "source:population": "IBGE, DOU de 31/08/2023",
+            "source:postal_code": "Correios",
+            "type": "boundary",
+            "wikidata": "Q206105",
+            "wikipedia": "pt:Matinhos"
+          }
+        },
+        {
+          "type": "relation",
+          "id": 297667,
+          "bounds": {
+            "minlat": -25.7507606,
+            "minlon": -48.5900195,
+            "maxlat": -25.5447105,
+            "maxlon": -48.3483933
+          },
+          "tags": {
+            "IBGE:GEOCODIGO": "4119954",
+            "admin_level": "8",
+            "boundary": "administrative",
+            "name": "Pontal do Paraná",
+            "place": "municipality",
+            "population": "30425",
+            "population:date": "2023-08-31",
+            "source": "IBGE",
+            "source:population": "IBGE, DOU de 31/08/2023",
+            "type": "boundary",
+            "wikipedia": "he:פונטל דו פרנה"
+          }
+        },
+        {
+          "type": "relation",
+          "id": 22758208,
+          "bounds": {
+            "minlat": -25.7507606,
+            "minlon": -48.5900195,
+            "maxlat": -25.5447105,
+            "maxlon": -48.3483933
+          },
+          "tags": {
+            "IBGE:GEOCODIGO": "411995405",
+            "admin_level": "9",
+            "boundary": "administrative",
+            "name": "Pontal do Paraná",
+            "place": "district",
+            "type": "boundary"
+          }
+        }
+      ]
+    }
+  }
+]

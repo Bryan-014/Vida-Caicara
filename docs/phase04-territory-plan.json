@@ -1,0 +1,89 @@
+{
+  "status": "planning-only-not-playable",
+  "crs": "EPSG:31982",
+  "globalOrigin": [
+    746096.464,
+    7141176.729
+  ],
+  "source": "OpenStreetMap / Overpass",
+  "license": "ODbL-1.0",
+  "attribution": "© OpenStreetMap contributors",
+  "bbox": [
+    -48.9929253,
+    -25.9841062,
+    -48.276,
+    -25.365
+  ],
+  "envelopeAreaKm2": 4939.343746730218,
+  "projectedBounds": [
+    700915.8708406339,
+    7123234.649944536,
+    774126.2568875967,
+    7193119.599528435
+  ],
+  "upperBound800mCells": 8096,
+  "dem30mSamplesEstimate": 5687530,
+  "regions": [
+    {
+      "name": "Ilha do Mel",
+      "osmType": "way",
+      "osmId": 10793369,
+      "bounds": {
+        "minlat": -25.5762793,
+        "minlon": -48.3824434,
+        "maxlat": -25.4925995,
+        "maxlon": -48.2895493
+      },
+      "coverage": "not-imported"
+    },
+    {
+      "name": "Guaratuba",
+      "osmType": "relation",
+      "osmId": 297484,
+      "bounds": {
+        "minlat": -25.9841062,
+        "minlon": -48.9929253,
+        "maxlat": -25.5971403,
+        "maxlon": -48.5495684
+      },
+      "coverage": "not-imported"
+    },
+    {
+      "name": "Paranaguá",
+      "osmType": "relation",
+      "osmId": 297491,
+      "bounds": {
+        "minlat": -25.7341226,
+        "minlon": -48.7041148,
+        "maxlat": -25.365,
+        "maxlon": -48.276
+      },
+      "coverage": "not-imported"
+    },
+    {
+      "name": "Matinhos",
+      "osmType": "relation",
+      "osmId": 297610,
+      "bounds": {
+        "minlat": -25.8532282,
+        "minlon": -48.638267,
+        "maxlat": -25.699397,
+        "maxlon": -48.4771124
+      },
+      "coverage": "only-existing-Matinhos-extracts"
+    },
+    {
+      "name": "Pontal do Paraná",
+      "osmType": "relation",
+      "osmId": 297667,
+      "bounds": {
+        "minlat": -25.7507606,
+        "minlon": -48.5900195,
+        "maxlat": -25.5447105,
+        "maxlon": -48.3483933
+      },
+      "coverage": "not-imported"
+    }
+  ],
+  "decision": "Do not publish this whole administrative envelope as playable coverage. Audit a coastal corridor and tiled DEM before expansion."
+}

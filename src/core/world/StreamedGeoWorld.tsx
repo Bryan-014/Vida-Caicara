@@ -1,0 +1,137 @@
+import { DemStreamCache, demKey } from './DemStreaming'
+import { sampleTerrainSurfaceElevation } from './RoadGeometry'
+import { surfaceAt } from './Hydrography'
+import { useEffect, useRef, useState } from 'react'
+import { useFrame } from '@react-three/fiber'
+import type { GameRuntime } from '../input/runtime'
+import type { MapSector, MapSectorLoadMetrics } from './MapData'
+import { sectorLocalBounds } from './MapData'
+import { validateMapSector } from './validateMapSector'
+import { distanceToResource, emptyStreamingRuntime, LOW_STREAM_BUDGET, selectStreamResources, validateStreamingManifest, WorldStreamCache, type StreamingManifest, type ResourcePayload } from './WorldStreaming'
+import { isWater, updateTeleportProgress, failTeleport, destinationFor } from './Teleport'
+
+/** Pilot: common DEM/hydrography + bounded category pages, without monolithic detail JSON. */
+export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }: {
+  sectorId: string; runtime: GameRuntime; onLoaded: (sector: MapSector | null) => void; onLoadMetrics?: (metrics: MapSectorLoadMetrics) => void
+}) {
+  const [error, setError] = useState('')
+  const state = useRef<{ dem?: DemStreamCache; demRevision: number; base: MapSector; manifest: StreamingManifest; cache: WorldStreamCache; revision: number; published: boolean; frames: number; last: { x: number; z: number }; elapsed: number; publishElapsed: number; physicsKey: string } | null>(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    let cache: WorldStreamCache | undefined
+    let dem: DemStreamCache | undefined
+    const prefix = `/maps/streaming/${encodeURIComponent(sectorId)}/`
+    const metrics: MapSectorLoadMetrics = { responseMs: 0, bodyReadMs: 0, jsonParseMs: 0, jsonBytes: 0 }
+    runtime.streaming = { ...emptyStreamingRuntime(), active: true }
+    const read = async (path: string, signal: AbortSignal, maxBytes: number) => {
+      const started = performance.now()
+      const response = await fetch(prefix + path, { signal })
+      metrics.responseMs += performance.now() - started
+      if (!response.ok) throw Error(`Recurso ${path}: HTTP ${response.status}`)
+      const bodyStarted = performance.now()
+      const text = await response.text()
+      const bytes = new TextEncoder().encode(text).length
+      metrics.bodyReadMs += performance.now() - bodyStarted
+      metrics.jsonBytes += bytes
+      if (bytes > maxBytes) throw Error(`Recurso excede orçamento: ${path}`)
+      const parseStarted = performance.now()
+      const data: unknown = JSON.parse(text)
+      metrics.jsonParseMs += performance.now() - parseStarted
+      if (!controller.signal.aborted) onLoadMetrics?.({ ...metrics })
+      return data
+    }
+    ;(async () => {
+      const manifest: unknown = await read('manifest.json', controller.signal, 2 * 1024 * 1024)
+      validateStreamingManifest(manifest, sectorId)
+      const base: unknown = await read(manifest.base.path, controller.signal, manifest.base.bytes)
+      validateMapSector(base, sectorId)
+      if (base.origin.some((n, i) => n !== manifest.globalOrigin[i])) throw Error('Origem territorial incompatível')
+      if (controller.signal.aborted) return
+      cache = new WorldStreamCache(manifest, LOW_STREAM_BUDGET, async (resource, signal) => {
+        const payload = await read(resource.path, signal, resource.bytes) as ResourcePayload
+        // Validate every downloaded feature before Three/Rapier sees it.
+        validateMapSector({ ...base, [resource.category]: payload.features }, sectorId)
+        return payload
+      })
+      if (manifest.terrainPages) {
+        dem = new DemStreamCache(manifest.terrainPages, async (p,signal)=> await read(p.path,signal,p.bytes) as NonNullable<MapSector['terrain']>)
+        base.terrain!.detailTiles = new Map()
+        base.terrainTiles = []
+      }
+      const spawn = { x: base.spawn![0], z: -base.spawn![1] }
+      state.current = { dem, demRevision:-1, base, manifest, cache, revision: -1, published: false, frames: 0, last: spawn, elapsed: 1, publishElapsed: 1, physicsKey: "" }
+      runtime.streaming.region = base.regionId
+      const bounds = sectorLocalBounds(base)
+      runtime.streaming.canEnter = (p, fly) => {
+        const current = state.current
+        if (!current || p.x < bounds.minEast || p.x > bounds.maxEast || -p.z < bounds.minNorth || -p.z > bounds.maxNorth){runtime.streaming.gateReason='Fora dos limites do DEM';return false}
+        if(fly){runtime.streaming.gateReason='';return true}
+        if(surfaceAt(base,p.x,p.z).type==='unknown'){runtime.streaming.gateReason='Sem cobertura jogável';return false}
+        if(runtime.teleport.status==='preparing'&&runtime.teleport.destination&&Math.hypot(p.x-runtime.teleport.destination.x,p.z-runtime.teleport.destination.z)<1&&!runtime.teleport.validated)return false
+        if(dem && !dem.ready(p)){runtime.streaming.gateReason='DEM do próximo bloco ainda indisponível';return false}
+        if (!fly && isWater(base, p.x, p.z)){runtime.streaming.gateReason='Superfície aquática';return false}
+        if(current.frames<3){runtime.streaming.gateReason='Aguardando estabilidade física';return false}
+        if(!cache!.collisionDataReady(p)){runtime.streaming.gateReason='Página de colisão de edifícios ainda indisponível';return false}
+        if(!runtime.terrainAvailable?.(p)){runtime.streaming.gateReason='Colisor do bloco DEM ainda indisponível';return false}
+        runtime.streaming.gateReason='';return true
+      }
+    })().catch(e => { if (!controller.signal.aborted) setError(String(e)) })
+    return () => { controller.abort(); cache?.dispose(); dem?.dispose(); state.current = null; runtime.streaming = emptyStreamingRuntime() }
+  }, [sectorId, runtime, onLoadMetrics])
+  useFrame((_, dt) => {
+    const s = state.current
+    if (!s) return
+    s.frames++; s.elapsed += dt; s.publishElapsed += dt
+    if (s.elapsed < .2) return
+    const started = performance.now()
+    const p = s.published ? runtime.player.position : s.last
+    const velocity = { x: (p.x - s.last.x) / s.elapsed, z: (p.z - s.last.z) / s.elapsed }
+    const target = ['preparing', 'ready'].includes(runtime.teleport.status) ? runtime.teleport.destination : undefined
+    const preparationTarget=target??runtime.vehicle.ahead
+    s.dem?.reconcile(p,preparationTarget,Math.min(3600,Math.max(1800,runtime.settings.visibilityDistanceMeters)))
+    if(s.dem && s.demRevision!==s.dem.revision){
+      s.demRevision=s.dem.revision
+      s.base.terrain!.detailTiles!.clear()
+      for(const {terrain} of s.dem.resident.values())s.base.terrain!.detailTiles!.set(demKey(terrain.minEast,terrain.minNorth),terrain)
+      s.base={...s.base,terrainTiles:[...s.dem.resident.values()]}
+      // Force publication without replacing existing category feature identities.
+      s.revision=-1
+    }
+    if(target && s.dem?.ready(target)){
+      const ground=sampleTerrainSurfaceElevation(s.base.terrain,target.x,-target.z)
+      target.y=ground+(target.y-target.ground);target.ground=ground
+    }
+    s.cache.reconcile(selectStreamResources(s.manifest, p, velocity, Math.min(runtime.settings.visibilityDistanceMeters, 2200), preparationTarget, new Set([...s.cache.entries.values()].filter(e=>e.state === 'available').map(e=>e.resource.id))))
+    s.cache.prepare()
+    if(target){
+      const tp=runtime.teleport
+      const inside=(bounds:[number,number,number,number])=>target.x>=bounds[0]&&target.x<=bounds[2]&&-target.z>=bounds[1]&&-target.z<=bounds[3]
+      const destinationSector=s.manifest.sectors?.find(sector=>inside(sector.bounds));if(destinationSector){tp.sectorId=destinationSector.id;tp.destinationRegion=destinationSector.regionId}
+      const neededPages=s.manifest.resources.filter(r=>r.category==='buildings'&&distanceToResource(r,target)<240)
+      const demPages=s.manifest.terrainPages?.filter(p=>Math.hypot(Math.max(p.bounds[0]-target.x,0,target.x-p.bounds[2]),Math.max(p.bounds[1]+target.z,0,-target.z-p.bounds[3]))<120)??[]
+      const pageError=neededPages.map(r=>s.cache.entries.get(r.id)).find(e=>e?.state==='failed')
+      const demError=demPages.find(p=>s.dem?.failed.has(p.id))
+      if(pageError)failTeleport(tp,`Página essencial ${pageError.resource.id}: ${pageError.error??'falha de carregamento'}.`)
+      else if(demError)failTeleport(tp,`Bloco DEM ${demError.id}: ${s.dem?.failed.get(demError.id)}.`)
+      else updateTeleportProgress(tp,{pagesNeeded:neededPages.length,pagesRequested:neededPages.filter(r=>['requested','loading','preparing','available'].includes(s.cache.entries.get(r.id)?.state??'')).length,waitingPreparation:neededPages.filter(r=>s.cache.entries.get(r.id)?.state==='preparing').length,pagesReady:neededPages.filter(r=>s.cache.entries.get(r.id)?.state==='available').length,demNeeded:demPages.length,demReady:demPages.filter(p=>s.dem?.resident.has(p.id)).length,collidersNeeded:tp.collidersNeeded,collidersReady:tp.collidersReady,budgetLimited:runtime.resources.used.colliders>=runtime.resources.limits.colliders||runtime.resources.used.geometries>=runtime.resources.limits.geometries})
+      if(tp.status==='preparing'&&!tp.validated&&neededPages.every(r=>s.cache.entries.get(r.id)?.state==='available')&&demPages.every(p=>s.dem?.resident.has(p.id))){
+        try{const exact=destinationFor(s.cache.compose(s.base),target.x,target.z,'custom',target.y-target.ground,runtime.player.position);target.y=exact.y;target.ground=exact.ground;target.water=exact.water;tp.validated=true;tp.lastProgress=performance.now()}
+        catch(error){failTeleport(tp,`Destino inválido após DEM detalhado: ${String(error)}.`)}
+      }
+    }
+    Object.assign(runtime.streaming, s.cache.stats(), { cell: `${Math.floor(p.x / 800)}_${Math.floor(-p.z / 800)}` })
+    const physicsKey = [...s.cache.entries.values()].filter(e => e.resource.category === 'buildings' && e.state === 'available' && (distanceToResource(e.resource,p)<240 || (preparationTarget && distanceToResource(e.resource,preparationTarget)<240))).map(e=>e.resource.id).join('|')
+    const physicsChanged = s.physicsKey !== physicsKey
+    if (s.revision !== s.cache.revision && (s.published || (s.cache.collisionDataReady(p) && (!s.dem || s.dem.ready(p)))) && (!s.published || physicsChanged || s.publishElapsed >= 1 || !s.cache.stats().preparing)) {
+      s.revision = s.cache.revision
+      if (physicsChanged || !s.published) s.frames = 0
+      s.physicsKey = physicsKey; s.publishElapsed = 0; s.published = true
+      onLoaded(s.cache.compose(s.base))
+    }
+    if (!s.published && s.cache.stats().failed) setError('Falha no carregamento inicial de recursos territoriais. Tente novamente.')
+    runtime.streaming.preparationMs = performance.now() - started
+    s.elapsed = 0; s.last = { x: p.x, z: p.z }
+  })
+  if (error) throw Error(`Streaming indisponível: ${error}`)
+  return null
+}

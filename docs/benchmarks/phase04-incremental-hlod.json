@@ -1,0 +1,36 @@
+{
+  "description": "CPU only. Real expanded Matinhos; add one 800m parent. One warmup + five samples, fixed order full then incremental. No FPS/GPU claim.",
+  "buildings": 15027,
+  "samples": [
+    {
+      "fullMs": 40.339579000000015,
+      "incrementalMs": 5.976850000000013,
+      "reused": 50,
+      "parents": 51
+    },
+    {
+      "fullMs": 24.75725699999998,
+      "incrementalMs": 5.977951999999959,
+      "reused": 50,
+      "parents": 51
+    },
+    {
+      "fullMs": 23.239180000000033,
+      "incrementalMs": 5.241386000000034,
+      "reused": 50,
+      "parents": 51
+    },
+    {
+      "fullMs": 22.239723000000026,
+      "incrementalMs": 6.791311999999948,
+      "reused": 50,
+      "parents": 51
+    },
+    {
+      "fullMs": 21.539904999999976,
+      "incrementalMs": 4.900468000000046,
+      "reused": 50,
+      "parents": 51
+    }
+  ]
+}

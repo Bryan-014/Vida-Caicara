@@ -1,0 +1,54 @@
+{
+  "before": {
+    "guaratuba": {
+      "osm": 787,
+      "microsoft": 8136
+    },
+    "matinhos": {
+      "osm": 30,
+      "microsoft": 6547
+    },
+    "pontal-do-parana": {
+      "osm": 194,
+      "microsoft": 0
+    },
+    "paranagua": {
+      "osm": 1520,
+      "microsoft": 0
+    },
+    "ilha-do-mel": {
+      "osm": 600,
+      "microsoft": 0
+    },
+    "other": {
+      "osm": 0,
+      "microsoft": 0
+    }
+  },
+  "after": {
+    "guaratuba": {
+      "osm": 787,
+      "microsoft": 30948
+    },
+    "matinhos": {
+      "osm": 30,
+      "microsoft": 20017
+    },
+    "pontal-do-parana": {
+      "osm": 194,
+      "microsoft": 23885
+    },
+    "paranagua": {
+      "osm": 1520,
+      "microsoft": 44622
+    },
+    "ilha-do-mel": {
+      "osm": 600,
+      "microsoft": 154
+    },
+    "other": {
+      "osm": 0,
+      "microsoft": 45
+    }
+  }
+}
