@@ -1,5 +1,6 @@
 import { terrainAt, type ResidentDem } from './DemStreaming'
 import { validateMapSector } from './validateMapSector'
+import buildingPalette from './buildingPalette.json'
 /** Processed metric map contract. Coordinates use metres in SIRGAS 2000 / UTM 22S (EPSG:31982). */
 export interface MapTerrain {
   detailTiles?: Map<string, MapTerrain>
@@ -11,7 +12,7 @@ export interface MapTerrain {
   source: string; sourceUrl?: string; elevationMeters: number[]; minElevation: number; maxElevation: number
 }
 export interface MapBuilding { id: string; source?: string; name?: string; footprint: [number, number][]; holes?: [number, number][][]; height: number; elevation?: number; heightSource?: string; confidence?: number; color?: string; levels?: string | null; buildingType?: string; buildingUse?: string; roofShape?: string }
-export interface MapRoad { id: string; centerline: [number, number][]; width: number; kind: 'street' | 'sidewalk' | 'trail'; name?: string; highway?: string; surface?: string; lanes?: string; maxspeed?: string; oneway?: boolean; bridge?: string; bridgeStructure?: string; layer?: number; level?: string; tunnel?: string; ele?: string; incline?: string; osmId?: string }
+export interface MapRoad { id: string; centerline: [number, number][]; width: number; kind: 'street' | 'sidewalk' | 'trail'; name?: string; highway?: string; surface?: string; lanes?: string; maxspeed?: string; oneway?: boolean; sidewalk?: string; sidewalkLeft?: string; sidewalkRight?: string; service?: string; cycleway?: string; shoulder?: string; smoothness?: string; turnLanes?: string; junction?: string; crossing?: string; lit?: string; widthTag?: string; bridge?: string; bridgeStructure?: string; layer?: number; level?: string; tunnel?: string; ele?: string; incline?: string; osmId?: string; stationOffsetMeters?: number }
 export interface MapArea { id: string; rings: [number, number][][]; kind: string; name?: string; elevation?: number }
 export interface MapPointOfInterest { id: string; position: [number, number]; kind: string; name?: string }
 export interface MapSector {
@@ -81,6 +82,7 @@ export function sampleTerrainElevation(terrain: MapTerrain | undefined, east: nu
   return top * (1 - ty) + bottom * ty
 }
 export type BuildingClass = 'residential' | 'commercial' | 'industrial' | 'public' | 'generic'
+export interface BuildingVisualIdentity { buildingId: string; wallColor: string; roofColor: string; accentColor: string; materialType: string; proceduralSeed: number }
 /** Classification is visual only and uses the OSM `building=*` value when present. */
 export function classifyBuilding(type?: string): BuildingClass {
   switch ((type ?? '').toLowerCase()) {
@@ -91,18 +93,17 @@ export function classifyBuilding(type?: string): BuildingClass {
     default: return 'generic'
   }
 }
-export function buildingDisplayColor(type: string | undefined, id: string): string {
-  const colors: Record<BuildingClass, string[]> = {
-    residential: ['#d9c9ac', '#d9a28b', '#b9c7b3', '#e5d9bd', '#cbb99e'],
-    commercial: ['#d7c6a9', '#c99a7f', '#b8c1b2'],
-    industrial: ['#aaa99c', '#b9b5a5'],
-    public: ['#d1c6aa', '#b6c2b4', '#d8b99c'],
-    generic: ['#d9c9ac', '#d9a28b', '#b9c7b3', '#e5d9bd', '#cbb99e'],
-  }
+export const BUILDING_WALL_PALETTES: Record<BuildingClass, readonly string[]> = buildingPalette.wall
+export const BUILDING_ROOF_PALETTES: Record<BuildingClass, readonly string[]> = buildingPalette.roof
+export function buildingVisualIdentity(type: string | undefined, id: string): BuildingVisualIdentity {
   let hash = 0
   for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) | 0
-  return colors[classifyBuilding(type)][Math.abs(hash) % colors[classifyBuilding(type)].length]
+  const category = classifyBuilding(type), seed = Math.abs(hash)
+  return { buildingId: id, wallColor: BUILDING_WALL_PALETTES[category][seed % BUILDING_WALL_PALETTES[category].length],
+    roofColor: BUILDING_ROOF_PALETTES[category][Math.floor(seed / 7) % BUILDING_ROOF_PALETTES[category].length],
+    accentColor: category === 'industrial' ? '#474e4e' : '#536b72', materialType: category, proceduralSeed: seed }
 }
+export function buildingDisplayColor(type: string | undefined, id: string): string { return buildingVisualIdentity(type, id).wallColor }
 /** Convert local UTM metres (east, north) to Three.js (x, y, z). */
 export function mapCoordinateToWorld(position: [number, number], elevation = 0): [number, number, number] {
   return [position[0], elevation, -position[1]]

@@ -15,8 +15,8 @@ export interface StreamingManifest {
   base: { path: string; bytes: number }; resources: StreamResource[]
 }
 export type ResourceState = 'unloaded' | 'requested' | 'loading' | 'preparing' | 'available' | 'failed'
-export interface StreamBudget { resources: number; estimatedBytes: number; concurrent: number; preparationsPerTick: number }
-export const LOW_STREAM_BUDGET: StreamBudget = { resources: 72, estimatedBytes: 24 * 1024 * 1024, concurrent: 2, preparationsPerTick: 4 }
+export interface StreamBudget { resources: number; estimatedBytes: number; concurrent: number; preparationsPerTick: number; preparationMs?: number }
+export const LOW_STREAM_BUDGET: StreamBudget = { resources: 72, estimatedBytes: 24 * 1024 * 1024, concurrent: 2, preparationsPerTick: 4, preparationMs: 3 }
 export type ResourcePayload = { category: StreamCategory; features: MapSector[StreamCategory] }
 export interface StreamEntry { resource: StreamResource; state: ResourceState; payload?: ResourcePayload; controller?: AbortController; error?: string; attempts?: number; retryAt?: number }
 export function validateStreamingManifest(value: unknown, expectedId: string): asserts value is StreamingManifest {
@@ -38,13 +38,19 @@ export function distanceToResource(r: StreamResource, p: { x: number; z: number 
   return Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(n0 + p.z, 0, -p.z - n1))
 }
 /** Physics selection depends on the player/target, never on camera frustum. */
-export function selectStreamResources(manifest: StreamingManifest, player: { x: number; z: number }, velocity: { x: number; z: number }, radius: number, target?: { x: number; z: number }, resident = new Set<string>()) {
-  const predicted = { x: player.x + Math.max(-1600, Math.min(1600, velocity.x * 2)), z: player.z + Math.max(-1600, Math.min(1600, velocity.z * 2)) }
+export function selectStreamResources(manifest: StreamingManifest, player: { x: number; z: number }, velocity: { x: number; z: number }, radius: number, target?: { x: number; z: number }, resident = new Set<string>(), options: { altitude?: number; preparationSeconds?: number } = {}) {
+  const speed = Math.hypot(velocity.x, velocity.z)
+  const lookahead = Math.min(8, Math.max(1.5, options.preparationSeconds ?? 3) + speed / 35)
+  const predicted = { x: player.x + Math.max(-2400, Math.min(2400, velocity.x * lookahead)), z: player.z + Math.max(-2400, Math.min(2400, velocity.z * lookahead)) }
+  // Residency must not depend on camera orientation: under a bounded budget,
+  // rotating in place otherwise evicts and rebuilds pages on every turn.
+  const visibleRadius = Math.min(radius * 1.5, radius + Math.max(0, options.altitude ?? 0) * .3)
   return manifest.resources.map(resource => {
     const d = distanceToResource(resource, player), t = target ? distanceToResource(resource, target) : Infinity
     const essential = resource.category === 'buildings' && Math.min(d, t) < 240
-    return { resource, essential, score: target && resource.category==='buildings' && t<240 ? -2e6+t : essential ? -1e6+d : Math.min(d, t, distanceToResource(resource, predicted) + 200) }
-  }).filter(r => r.essential || r.score < radius + (resident.has(r.resource.id) ? 160 : 0)).sort((a, b) => a.score - b.score || a.resource.id.localeCompare(b.resource.id)).map(r => r.resource.id)
+    const ahead = distanceToResource(resource, predicted)
+    return { resource, essential, score: target && resource.category==='buildings' && t<240 ? -2e6+t : essential ? -1e6+d : Math.min(d, t, ahead + 100) }
+  }).filter(r => r.essential || r.score < visibleRadius + (resident.has(r.resource.id) ? 160 : 0)).sort((a, b) => a.score - b.score || a.resource.id.localeCompare(b.resource.id)).map(r => r.resource.id)
 }
 /** Bounded resident CPU working set. GPU ownership remains with mounted renderers.
  * Budgets reserve bytes before requesting (4× JSON is an explicitly approximate heap allowance).
@@ -58,7 +64,7 @@ export class WorldStreamCache {
   private disposed = false
   private composed = new Map<StreamCategory, { payloads: ResourcePayload[]; features: unknown[] }>()
   constructor(manifest: StreamingManifest, readonly budget: StreamBudget, private load: (r: StreamResource, signal: AbortSignal) => Promise<ResourcePayload>) {
-    for (const n of Object.values(budget)) if (!Number.isInteger(n) || n <= 0) throw Error('Orçamento territorial inválido')
+    for (const n of Object.values(budget)) if (!Number.isFinite(n) || n <= 0) throw Error('Orçamento territorial inválido')
     this.entries = new Map(manifest.resources.map(resource => [resource.id, { resource, state: 'unloaded' }]))
   }
   reconcile(priority: string[]) {
@@ -96,9 +102,11 @@ export class WorldStreamCache {
   }
   prepare() {
     let count = 0
+    const started = performance.now()
     for (const id of this.desired) {
+      if (count >= this.budget.preparationsPerTick || count > 0 && performance.now() - started >= (this.budget.preparationMs ?? Infinity)) break
       const e = this.entries.get(id)!
-      if (e.state === 'preparing' && count++ < this.budget.preparationsPerTick) { e.state = 'available'; this.revision++ }
+      if (e.state === 'preparing') { e.state = 'available'; this.revision++; count++ }
     }
   }
   private release(e: StreamEntry) {
@@ -137,7 +145,14 @@ export class WorldStreamCache {
 export interface StreamingRuntime {
   active: boolean; loaded: number; preparing: number; unloaded: number; failed: number; estimatedBytes: number; requests: number
   region: string; cell: string; preparationMs: number; gateReason:string
+  lastEvent?: { name: string; cell: string; durationMs: number; at: number }
+  roadReady: Set<string>
+  pilot?: { source: string; readMs: number; inflateMs: number; decodeMs: number; totalMs: number; bytes: number; transferBytes: number; fallback?: string }
+  pilotTotals?: { pages: number; meshGroups: number; readMs: number; inflateMs: number; decodeMs: number; totalMs: number; bytes: number; transferBytes: number; fallbacks: number }
+  pilotMeshIntegrations?: number
+  publicationIntervalSeconds?: number
+  publication?: { count: number; composeMs: number; lastAt: number; commits: number; commitMs: number; maxCommitMs: number; recentCommitMs: number }
   canEnter?: (p: { x: number; z: number }, fly: boolean) => boolean
 }
-export const emptyStreamingRuntime = (): StreamingRuntime => ({ active: false, loaded: 0, preparing: 0, unloaded: 0, failed: 0, estimatedBytes: 0, requests: 0, region: '', cell: '', preparationMs: 0, gateReason:'' })
+export const emptyStreamingRuntime = (): StreamingRuntime => ({ active: false, loaded: 0, preparing: 0, unloaded: 0, failed: 0, estimatedBytes: 0, requests: 0, region: '', cell: '', preparationMs: 0, gateReason:'', roadReady:new Set() })
 

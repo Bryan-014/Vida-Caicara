@@ -1,0 +1,48 @@
+{
+  "kind": "isolated CPU, no browser/GPU",
+  "roads": 150,
+  "results": [
+    {
+      "size": 800,
+      "samplesMs": [
+        317.9137370000001,
+        225.04505099999983,
+        214.3710349999999
+      ],
+      "maxJobMs": 82.05661599999985,
+      "bufferBytes": 10660752,
+      "materialBatches": 55,
+      "roadCells": 12,
+      "gameplayFrametime": null,
+      "drawCalls": null
+    },
+    {
+      "size": 400,
+      "samplesMs": [
+        236.70388899999966,
+        209.28485299999943,
+        218.51938299999938
+      ],
+      "maxJobMs": 27.630135999999993,
+      "bufferBytes": 10729296,
+      "materialBatches": 127,
+      "roadCells": 31,
+      "gameplayFrametime": null,
+      "drawCalls": null
+    },
+    {
+      "size": 200,
+      "samplesMs": [
+        229.67608399999926,
+        199.5850570000007,
+        208.14162800000213
+      ],
+      "maxJobMs": 7.599830999999995,
+      "bufferBytes": 10911168,
+      "materialBatches": 333,
+      "roadCells": 87,
+      "gameplayFrametime": null,
+      "drawCalls": null
+    }
+  ]
+}

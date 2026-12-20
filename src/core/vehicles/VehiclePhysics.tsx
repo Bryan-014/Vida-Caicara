@@ -8,11 +8,11 @@ import type { DynamicRayCastVehicleController } from '@dimforge/rapier3d-compat'
 import type { MutableRefObject } from 'react'
 import * as THREE from 'three'
 import type { GameRuntime } from '../input/runtime'
-import { COMPACT } from './VehicleConfig'
+import type { VehicleModelConfig } from './VehicleConfig'
 import { vehicleControls } from './VehicleControls'
 import { vehicleLookAhead } from './VehicleState'
 import { VehicleVisual } from './VehicleVisual'
-export function VehiclePhysics({runtime,body,spawn,yaw}:{runtime:GameRuntime;body:MutableRefObject<RapierRigidBody|null>;spawn:[number,number,number];yaw:number}) {
+export function VehiclePhysics({runtime,body,spawn,yaw,config}:{runtime:GameRuntime;body:MutableRefObject<RapierRigidBody|null>;spawn:[number,number,number];yaw:number;config:VehicleModelConfig}) {
   const {world}=useRapier()
   const controller=useRef<DynamicRayCastVehicleController|null>(null)
   const gateElapsed=useRef(0)
@@ -25,7 +25,7 @@ export function VehiclePhysics({runtime,body,spawn,yaw}:{runtime:GameRuntime;bod
   useBeforePhysicsStep(()=>{
     const rb=body.current;if(!rb?.isValid())return
     if(!controller.current){
-      controller.current=createVehicleController(world,rb)
+      controller.current=createVehicleController(world,rb,config)
     }
     const c=controller.current,s=runtime.vehicle,p=rb.translation(),v=rb.linvel(),q=rb.rotation()
     forward.current.set(0,0,-1).applyQuaternion(q);right.current.set(1,0,0).applyQuaternion(q)
@@ -74,15 +74,15 @@ export function VehiclePhysics({runtime,body,spawn,yaw}:{runtime:GameRuntime;bod
     const controllerStarted=performance.now()
     c.updateVehicle(1/60,undefined,undefined,col=>col.parent()?.handle!==rb.handle&&(col.parent()?.userData as {category?:string}|undefined)?.category!=='player')
     s.controllerMs=performance.now()-controllerStarted;s.controllers=world.vehicleControllers.size
-    s.wheels=COMPACT.wheels.map((_,i)=>({contact:c.wheelIsInContact(i),length:c.wheelSuspensionLength(i)??0,force:c.wheelSuspensionForce(i)??0}))
+    s.wheels=config.wheels.map((_,i)=>({contact:c.wheelIsInContact(i),length:c.wheelSuspensionLength(i)??0,force:c.wheelSuspensionForce(i)??0}))
   })
-  return <RigidBody ref={body} position={spawn} rotation={[0,yaw,0]} colliders={false} ccd linearDamping={.12} angularDamping={1.5} userData={{category:'vehicle',owner:COMPACT.id,source:'debug-prototype'}} onCollisionEnter={({other})=>{
+  return <RigidBody ref={body} position={spawn} rotation={[0,yaw,0]} colliders={false} ccd linearDamping={.12} angularDamping={1.5} userData={{category:'vehicle',owner:config.id,source:'debug-prototype'}} onCollisionEnter={({other})=>{
     const data=other.rigidBody?.userData
     runtime.vehicle.lastCollider=JSON.stringify({handle:other.collider.handle,data})
     runtime.debug.collisionReport=JSON.stringify({kind:'rapier-contact',collider:other.collider.handle,data,position:runtime.vehicle.position},null,2)
   }}>
-    <CuboidCollider args={[COMPACT.halfWidth,.25,COMPACT.halfLength]} mass={COMPACT.mass} friction={.35}/>
+    <CuboidCollider args={[config.halfWidth,.25,config.halfLength]} mass={config.mass} friction={.35}/>
     <CuboidCollider args={[.73,.3,1.04]} position={[0,.68,.15]} mass={0} friction={.3}/>
-    <VehicleVisual runtime={runtime} controller={controller}/>
+    <VehicleVisual runtime={runtime} controller={controller} config={config}/>
   </RigidBody>
 }

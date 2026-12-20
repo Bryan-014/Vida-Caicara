@@ -1,5 +1,5 @@
 import { VehicleHud } from '../interface/hud/VehicleHud'
-import { DEFAULT_HLOD_OPTIONS } from '../core/world/Hlod'
+import { DEFAULT_HLOD_OPTIONS, type HlodStats } from '../core/world/Hlod'
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
 import { adjustCameraPitch, createRuntime } from '../core/input/runtime'
 import type { GameRuntime } from '../core/input/runtime'
@@ -12,34 +12,14 @@ import { readSettings, saveSettings } from '../shared/settings'
 import { WorldSession } from './WorldSession'
 import { GRAPHICS_PRESETS } from '../core/world/SpatialRendering'
 import type { RenderDiagnostics } from '../core/GameWorld'
-import { allVisualLayers, DEFAULT_DIAGNOSTIC_LAYERS, DEFAULT_DIAGNOSTIC_PHYSICS, hasSufficientBenchmarkSamples, setDiagnosticLayer, type DiagnosticLayers, type DiagnosticPhysics } from '../core/world/WorldDiagnostics'
+import { allVisualLayers, DEFAULT_DIAGNOSTIC_LAYERS, DEFAULT_DIAGNOSTIC_PHYSICS, setDiagnosticLayer, type DiagnosticLayers, type DiagnosticPhysics } from '../core/world/WorldDiagnostics'
+import { BENCHMARK_COLLECT_MS, BENCHMARK_REPETITIONS, BENCHMARK_WARMUP_MS, summarizeFrameRun, type FrameRun, type FrameSummary } from '../core/world/FrameBenchmark'
+import { applyMovementScenario, MOVEMENT_SCENARIOS, movementDistance, movementProgressError, movementScenarioError, type MovementScenario } from '../core/world/MovementBenchmark'
 
-type BenchmarkRun = { phase: 'warmup' | 'collect'; phaseEndsAt: number; repetition: number; samples: RenderDiagnostics[]; runs: RenderDiagnostics[]; sampleCounts: number[] }
-type BenchmarkSummary = { repetitions: number; sampleCounts: number[]; sufficientSamples: boolean; fpsMean: number; fpsRange: [number, number]; frameTimeMean: number; frameTimeP95: number; gpuMean: number | null; cpuSubmitMean: number; drawCalls: number; triangles: number; colliders: number }
-function averageRenderStats(samples: RenderDiagnostics[]): RenderDiagnostics {
-  const numericKeys: Array<keyof RenderDiagnostics> = ['fpsAverage', 'fpsMinimum', 'frameTimeMs', 'frameTimeP95Ms', 'frameTimeMaxMs', 'drawCallsPerFrame', 'trianglesPerFrame', 'cpuRenderSubmitMs', 'playerUpdateMs', 'cameraUpdateMs']
-  const result = { ...samples[0] }
-  for (const key of numericKeys) Object.assign(result, { [key]: samples.reduce((sum, sample) => sum + Number(sample[key]), 0) / samples.length })
-  const gpu = samples.flatMap((sample) => sample.gpuRenderMs === null ? [] : [sample.gpuRenderMs])
-  result.gpuRenderMs = gpu.length ? gpu.reduce((sum, value) => sum + value, 0) / gpu.length : null
-  return result
-}
-function summarizeBenchmark(runs: RenderDiagnostics[], sampleCounts: number[]): BenchmarkSummary {
-  const fps = runs.map((run) => run.fpsAverage)
-  const gpu = runs.flatMap((run) => run.gpuRenderMs === null ? [] : [run.gpuRenderMs])
-  return {
-    repetitions: runs.length, sampleCounts, sufficientSamples: hasSufficientBenchmarkSamples(sampleCounts),
-    fpsMean: fps.reduce((sum, value) => sum + value, 0) / fps.length,
-    fpsRange: [Math.min(...fps), Math.max(...fps)],
-    frameTimeMean: runs.reduce((sum, run) => sum + run.frameTimeMs, 0) / runs.length,
-    frameTimeP95: runs.reduce((sum, run) => sum + run.frameTimeP95Ms, 0) / runs.length,
-    gpuMean: gpu.length ? gpu.reduce((sum, value) => sum + value, 0) / gpu.length : null,
-    cpuSubmitMean: runs.reduce((sum, run) => sum + run.cpuRenderSubmitMs, 0) / runs.length,
-    drawCalls: runs.reduce((sum, run) => sum + run.drawCallsPerFrame, 0) / runs.length,
-    triangles: runs.reduce((sum, run) => sum + run.trianglesPerFrame, 0) / runs.length,
-    colliders: runs.reduce((sum, run) => sum + run.enabledColliders, 0) / runs.length,
-  }
-}
+type BenchmarkSample = { at: number; position: { x: number; y: number; z: number }; speedKmh: number; altitude: number; cells: number; colliders: number; geometries: number; textures: number; heapMiB: number | null; workers: RenderDiagnostics['workers']; roadGeometryBuilds: number; buildingGeometryBuilds: number; roadGeometryMs: number; buildingGeometryMs: number; hlod: HlodStats; streaming: { loaded: number; preparing: number; unloaded: number; failed: number; pilot?: NonNullable<GameRuntime['streaming']['pilot']>; pilotTotals?: NonNullable<GameRuntime['streaming']['pilotTotals']>; pilotMeshIntegrations: number; publication?: NonNullable<GameRuntime['streaming']['publication']> } }
+type BenchmarkEvent = { at: number; frameMs: number; name: string; cell: string; durationMs: number }
+type BenchmarkCapture = { phase: 'warmup' | 'collect'; phaseEndsAt: number; repetition: number; runs: FrameRun[]; current: FrameRun | null; lastFrame: number | null; latestStats: RenderDiagnostics | null; invalidReason: string; streamingObserved: boolean; scenario?: MovementScenario; samples: BenchmarkSample[]; events: BenchmarkEvent[]; lastEventAt: number; lastSampleAt: number }
+type BenchmarkExport = { context: Record<string, unknown>; runs: FrameSummary[]; raw: FrameRun[]; valid: boolean; invalidReason: string; samples?: BenchmarkSample[]; events?: BenchmarkEvent[] }
 function SettingsPanel({ settings, onChange, onClose }: { settings: GameSettings; onChange: (settings: GameSettings) => void; onClose: () => void }) {
   return <div className="modal-backdrop" onClick={onClose}><section className="panel settings-panel" onClick={(event) => event.stopPropagation()}>
     <div className="panel-top"><div><span className="eyebrow">PREFERÊNCIAS</span><h2>Configurações</h2></div><button className="icon-button" onClick={onClose} aria-label="Fechar">×</button></div>
@@ -78,9 +58,10 @@ export default function App() {
   const [diagnosticDpr, setDiagnosticDpr] = useState<number | null>(null)
   const [diagnosticShadowSize, setDiagnosticShadowSize] = useState<1024 | 2048 | null>(null)
   const [benchmarkStatus, setBenchmarkStatus] = useState('')
+  const [movementScenario, setMovementScenario] = useState<MovementScenario>('idle')
   const [benchmarkActive, setBenchmarkActive] = useState(false)
-  const [benchmarkSummary, setBenchmarkSummary] = useState<BenchmarkSummary | null>(null)
-  const benchmarkRef = useRef<BenchmarkRun | null>(null)
+  const [benchmarkSummary, setBenchmarkSummary] = useState<BenchmarkExport | null>(null)
+  const benchmarkRef = useRef<BenchmarkCapture | null>(null)
   const [, setRuntimeRevision] = useState(0)
   const runtimeRef = useRef<GameRuntime | null>(null)
   if (!runtimeRef.current) runtimeRef.current = createRuntime(cameraMode, settings)
@@ -104,7 +85,7 @@ export default function App() {
       runtime.input.forward = 0; runtime.input.right = 0; runtime.input.sprint = false; runtime.input.jumpQueued = false; runtime.debug.vertical = 0
       document.exitPointerLock?.()
     }
-    if (screen === 'menu') { runtime.hlod.options = { ...DEFAULT_HLOD_OPTIONS }; runtime.debug.fly = false; runtime.debug.open = false; setDebugOpen(false) }
+    if (screen === 'menu') { runtime.hlod.options = { ...DEFAULT_HLOD_OPTIONS }; runtime.debug.fly = false; runtime.debug.streamingFrozen = false; runtime.debug.open = false; setDebugOpen(false) }
   }, [screen, runtime])
   useEffect(() => {
     if (screen !== 'playing') {
@@ -124,7 +105,11 @@ export default function App() {
     setBenchmarkStatus('')
     setBenchmarkSummary(null)
   }, [settings.worldMap])
-  useEffect(() => { runtime.hlod.options = { ...DEFAULT_HLOD_OPTIONS }; runtime.debug.fly = false; runtime.debug.vertical = 0 }, [settings.worldMap, runtime])
+  useEffect(() => {
+    let dataMode = DEFAULT_HLOD_OPTIONS.dataMode
+    try { const stored = sessionStorage.getItem('buildingDataMode'); if (stored === 'binary' || stored === 'mesh') dataMode = stored } catch { /* Session storage is optional. */ }
+    runtime.hlod.options = { ...DEFAULT_HLOD_OPTIONS, dataMode }; runtime.debug.fly = false; runtime.debug.vertical = 0
+  }, [settings.worldMap, runtime])
   useEffect(() => {
     if (screen === 'menu') return
     const update = () => setMapPlayer({ ...runtime.player.position, yaw: runtime.vehicle.driving?runtime.vehicle.yaw:runtime.vehicle.driving?runtime.vehicle.yaw:runtime.camera.yaw })
@@ -136,38 +121,104 @@ export default function App() {
   const onRenderDiagnostics = useCallback((stats: RenderDiagnostics) => {
     setRenderDiagnostics(stats)
     const capture = benchmarkRef.current
+    if (capture) capture.latestStats = stats
+  }, [])
+  const onBenchmarkFrame = useCallback((now: number) => {
+    const capture = benchmarkRef.current
     if (!capture) return
-    const now = performance.now()
+    if (document.visibilityState !== 'visible') capture.invalidReason = 'A aba perdeu visibilidade'
+    if (runtime.streaming.preparing > 0 || runtime.streaming.requests > 0 || runtime.teleport.status === 'preparing') capture.streamingObserved = true
+    if (capture.invalidReason) {
+      runtime.input.forward = 0; runtime.input.right = 0; runtime.input.sprint = false
+      benchmarkRef.current = null; setBenchmarkActive(false); setBenchmarkStatus(`Captura inválida: ${capture.invalidReason}`)
+      return
+    }
+    if (capture.scenario && movementScenarioError(runtime, capture.scenario)) capture.invalidReason = movementScenarioError(runtime, capture.scenario)!
+    if (capture.scenario) applyMovementScenario(runtime, capture.scenario, Math.max(0, (now - (capture.current?.startedAt ?? now)) / 1000), capture.lastFrame === null ? 0 : (now - capture.lastFrame) / 1000)
     if (capture.phase === 'warmup') {
       if (now < capture.phaseEndsAt) return
-      capture.phase = 'collect'; capture.phaseEndsAt = now + 10_000; capture.samples = []
-      setBenchmarkStatus(`Coletando 10 s · repetição ${capture.repetition}/3`)
-      return
+      capture.phase = 'collect'; capture.phaseEndsAt = now + (capture.scenario ? MOVEMENT_SCENARIOS[capture.scenario].seconds * 1000 : BENCHMARK_COLLECT_MS)
+      capture.current = { targetSeconds: capture.scenario ? MOVEMENT_SCENARIOS[capture.scenario].seconds : 30, startedAt: now, endedAt: now, frames: 0, timestamps: [], frameTimes: [], drawCalls: null, triangles: null, geometryBuildMs: null }
+      capture.lastFrame = null
+      setBenchmarkStatus(`Coletando ${capture.scenario ? MOVEMENT_SCENARIOS[capture.scenario].seconds : 30} s · repetição ${capture.repetition}/${capture.scenario ? 1 : BENCHMARK_REPETITIONS}`)
     }
-    capture.samples.push(stats)
+    const run = capture.current!
+    if (capture.lastFrame !== null) run.frameTimes.push(now - capture.lastFrame)
+    capture.lastFrame = now; run.timestamps.push(now); run.frames++; run.endedAt = now
+    if (capture.scenario && now - capture.lastSampleAt >= 1000 && capture.latestStats) {
+      const stats = capture.latestStats
+      capture.samples.push({ at: now, position: { ...runtime.player.position }, speedKmh: stats.playerSpeedKmh, altitude: stats.playerAltitude,
+        cells: stats.cellsTotal, colliders: stats.colliders, geometries: stats.geometries, textures: stats.textures, heapMiB: stats.heapMiB,
+        workers: { ...stats.workers }, roadGeometryBuilds: stats.roadGeometryBuilds, buildingGeometryBuilds: stats.buildingGeometryBuilds,
+        roadGeometryMs: stats.roadGeometryMs, buildingGeometryMs: stats.buildingGeometryMs,
+        hlod: { ...runtime.hlod.stats, lods: [...runtime.hlod.stats.lods] },
+        streaming: { loaded: runtime.streaming.loaded, preparing: runtime.streaming.preparing, unloaded: runtime.streaming.unloaded, failed: runtime.streaming.failed, pilot: runtime.streaming.pilot, pilotTotals: runtime.streaming.pilotTotals ? { ...runtime.streaming.pilotTotals } : undefined, pilotMeshIntegrations: runtime.streaming.pilotMeshIntegrations ?? 0, publication: runtime.streaming.publication ? { ...runtime.streaming.publication } : undefined } })
+      capture.lastSampleAt = now
+    }
+    const spike = capture.latestStats?.frameHistory.spike
+    if (capture.scenario && spike?.event && spike.at > capture.lastEventAt) {
+      capture.events.push({ at: spike.at, frameMs: spike.ms, name: spike.event, cell: spike.cell ?? '', durationMs: spike.eventMs ?? 0 })
+      capture.lastEventAt = spike.at
+    }
     if (now < capture.phaseEndsAt) return
-    if (capture.samples.length) {
-      capture.runs.push(averageRenderStats(capture.samples))
-      capture.sampleCounts.push(capture.samples.length)
-    }
-    if (capture.repetition < 3) {
-      capture.repetition++
-      capture.phase = 'warmup'; capture.phaseEndsAt = now + 5_000; capture.samples = []
-      setBenchmarkStatus(`Aquecimento 5 s · repetição ${capture.repetition}/3`)
+    run.drawCalls = capture.latestStats?.drawCallsPerFrame ?? null
+    run.triangles = capture.latestStats?.trianglesPerFrame ?? null
+    run.geometryBuildMs = capture.latestStats?.roadGeometryMs ?? null
+    capture.runs.push(run)
+    if (!capture.scenario && capture.repetition < BENCHMARK_REPETITIONS) {
+      capture.repetition++; capture.phase = 'warmup'; capture.phaseEndsAt = now + BENCHMARK_WARMUP_MS
+      capture.current = null; capture.lastFrame = null
+      setBenchmarkStatus(`Aquecimento 5 s · repetição ${capture.repetition}/${BENCHMARK_REPETITIONS}`)
       return
     }
-    const summary = summarizeBenchmark(capture.runs, capture.sampleCounts)
-    setBenchmarkSummary(summary)
-    setBenchmarkStatus(summary.sufficientSamples ? 'Captura concluída · 3 repetições' : 'Amostragem insuficiente · mantenha a aba em primeiro plano e repita')
-    setBenchmarkActive(false)
-    benchmarkRef.current = null
-  }, [])
+    const runs = capture.runs.map(summarizeFrameRun)
+    const distanceMeters = movementDistance(capture.samples)
+    const progressError = capture.scenario ? movementProgressError(capture.scenario, distanceMeters) : null
+    const valid = runs.every(item => item.valid) && (!capture.scenario || capture.samples.length >= MOVEMENT_SCENARIOS[capture.scenario].seconds * .7) && !progressError
+    const canvas = document.querySelector('canvas')
+    const context3d = canvas?.getContext('webgl2')
+    const rendererInfo = context3d?.getExtension('WEBGL_debug_renderer_info')
+    const context = { timestamp: new Date().toISOString(), map: settings.worldMap, region: runtime.streaming.region,
+      position: { ...runtime.player.position }, yaw: runtime.camera.yaw, quality: settings.graphicsQuality,
+      detailedRoads: diagnosticLayers.roadsDetailed, buildingMode: runtime.hlod.options.mode, buildingDataMode: runtime.hlod.options.dataMode, publicationIntervalSeconds: runtime.debug.publicationIntervalSeconds, resolution: [window.innerWidth, window.innerHeight],
+      dpr: capture.latestStats?.pixelRatio ?? window.devicePixelRatio, userAgent: navigator.userAgent,
+      hardware: { cpuThreads: navigator.hardwareConcurrency, deviceMemoryGiB: (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null,
+        gpu: context3d && rendererInfo ? String(context3d.getParameter(rendererInfo.UNMASKED_RENDERER_WEBGL)) : 'indisponível' },
+      streaming: { ...runtime.streaming }, loadingState: capture.streamingObserved ? 'streaming durante captura' : 'cenário estabilizado',
+      teleportState: runtime.teleport.status, environment: 'browser gameplay', scenario: capture.scenario ?? 'A/B parado',
+      scenarioSeconds: capture.scenario ? MOVEMENT_SCENARIOS[capture.scenario].seconds : 30, distanceMeters }
+    setBenchmarkSummary({ context, runs, raw: capture.runs, samples: capture.scenario ? capture.samples : undefined, events: capture.scenario ? capture.events : undefined, valid, invalidReason: valid ? '' : progressError || runs.map(item => item.reason).filter(Boolean).join('; ') || 'Amostras insuficientes' })
+    setBenchmarkStatus(valid ? 'Captura concluída' : 'Captura inválida · consulte o motivo')
+    runtime.input.forward = 0; runtime.input.right = 0; runtime.input.sprint = false
+    setBenchmarkActive(false); benchmarkRef.current = null
+  }, [settings.worldMap, settings.graphicsQuality, diagnosticLayers.roadsDetailed, runtime])
   const startBenchmark = useCallback(() => {
-    benchmarkRef.current = { phase: 'warmup', phaseEndsAt: performance.now() + 5_000, repetition: 1, samples: [], runs: [], sampleCounts: [] }
+    benchmarkRef.current = { phase: 'warmup', phaseEndsAt: performance.now() + BENCHMARK_WARMUP_MS, repetition: 1, runs: [], current: null, lastFrame: null, latestStats: null, invalidReason: '', streamingObserved: false, samples: [], events: [], lastEventAt: 0, lastSampleAt: 0 }
     setBenchmarkSummary(null)
     setBenchmarkActive(true)
-    setBenchmarkStatus('Aquecimento 5 s · repetição 1/3')
+    setBenchmarkStatus(`Aquecimento 5 s · repetição 1/${BENCHMARK_REPETITIONS}`)
   }, [])
+  const startMovementBenchmark = useCallback(() => {
+    const error = movementScenarioError(runtime, movementScenario)
+    if (error) { setBenchmarkStatus(error); return }
+    benchmarkRef.current = { phase: 'warmup', phaseEndsAt: performance.now() + BENCHMARK_WARMUP_MS, repetition: 1, runs: [], current: null, lastFrame: null, latestStats: null, invalidReason: '', streamingObserved: false, scenario: movementScenario, samples: [], events: [], lastEventAt: 0, lastSampleAt: 0 }
+    setBenchmarkSummary(null); setBenchmarkActive(true); setBenchmarkStatus(`Aquecimento 5 s · ${MOVEMENT_SCENARIOS[movementScenario].label}`)
+  }, [runtime, movementScenario])
+  const stopBenchmark = useCallback(() => {
+    benchmarkRef.current = null; setBenchmarkActive(false); setBenchmarkStatus('Captura interrompida')
+    runtime.input.forward = 0; runtime.input.right = 0; runtime.input.sprint = false
+  }, [runtime])
+  useEffect(() => {
+    const hidden = () => { if (document.visibilityState !== 'visible' && benchmarkRef.current) benchmarkRef.current.invalidReason = 'A aba perdeu visibilidade' }
+    document.addEventListener('visibilitychange', hidden)
+    return () => document.removeEventListener('visibilitychange', hidden)
+  }, [])
+  const exportBenchmark = useCallback(() => {
+    if (!benchmarkSummary) return
+    const url = URL.createObjectURL(new Blob([JSON.stringify(benchmarkSummary, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a'); link.href = url; link.download = `vida-caicara-benchmark-${Date.now()}.json`; link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }, [benchmarkSummary])
   useEffect(() => {
     const keys = new Set<string>()
     const press = (event: KeyboardEvent) => {
@@ -191,7 +242,14 @@ export default function App() {
         if (!runtime.debug.fly && !runtime.vehicle.driving) runtime.input.jumpQueued = true
       }
       if (event.code === 'KeyE' && !event.repeat) runtime.vehicle.command='interact'
-      if (event.code === 'KeyR' && !event.repeat && debugOpen) runtime.vehicle.command='upright'
+      if (event.code === 'KeyR' && !event.repeat && debugOpen && runtime.vehicle.modelId!=='fire-helicopter') runtime.vehicle.command='upright'
+      if (runtime.vehicle.driving && !event.repeat) {
+        const v=runtime.vehicle
+        if(event.code==='KeyI'&&v.modelId==='fire-helicopter')v.engine=v.engine==='off'||v.engine==='stopping'?'starting':'stopping'
+        if(event.code==='KeyL')v.modelId==='fire-helicopter'?v.spotlight=!v.spotlight:v.headlights=!v.headlights
+        if(event.code==='KeyG'&&v.modelId==='police-suv')v.lights=!v.lights
+        if(event.code==='KeyH'&&v.modelId==='police-suv')v.siren=!v.siren
+      }
       if (event.code === 'KeyV' && !event.repeat) setCameraMode((mode) => mode === 'third-person' ? 'first-person' : 'third-person')
       if (event.code === 'KeyM' && !event.repeat && mapSector) setScreen('map')
       if (event.code === 'KeyF' && !event.repeat && debugOpen && !runtime.vehicle.driving) {
@@ -208,7 +266,12 @@ export default function App() {
       if (screen !== 'playing' || !worldReady) return
       runtime.input.forward = Number(keys.has('KeyW') || keys.has('ArrowUp')) - Number(keys.has('KeyS') || keys.has('ArrowDown'))
       runtime.input.right = Number(keys.has('KeyD') || keys.has('ArrowRight')) - Number(keys.has('KeyA') || keys.has('ArrowLeft'))
-      runtime.vehicle.handbrake = keys.has('Space')
+      const helicopter=runtime.vehicle.driving&&runtime.vehicle.modelId==='fire-helicopter'
+      runtime.vehicle.handbrake = !helicopter&&keys.has('Space')
+      runtime.vehicle.pitchInput=helicopter?runtime.input.forward:0
+      runtime.vehicle.rollInput=helicopter?runtime.input.right:0
+      runtime.vehicle.yawInput=helicopter?Number(keys.has('KeyQ'))-Number(keys.has('KeyF')):0
+      runtime.vehicle.climbInput=helicopter?Number(keys.has('Space'))-Number(keys.has('ControlLeft')||keys.has('ControlRight')):0
       runtime.input.sprint = keys.has('ShiftLeft') || keys.has('ShiftRight')
       if (runtime.debug.fly) runtime.debug.vertical = Number(keys.has('Space')) - Number(keys.has('ControlLeft') || keys.has('ControlRight'))
     }
@@ -221,7 +284,7 @@ export default function App() {
       }
     }
     window.addEventListener('keydown', keydown); window.addEventListener('keyup', keyup); window.addEventListener('mousemove', pointer)
-    const clear = () => { keys.clear(); runtime.vehicle.handbrake=false; runtime.input.forward = 0; runtime.input.right = 0; runtime.input.sprint = false; runtime.debug.vertical = 0 }
+    const clear = () => { keys.clear(); runtime.vehicle.handbrake=false;runtime.vehicle.pitchInput=0;runtime.vehicle.rollInput=0;runtime.vehicle.yawInput=0;runtime.vehicle.climbInput=0; runtime.input.forward = 0; runtime.input.right = 0; runtime.input.sprint = false; runtime.debug.vertical = 0 }
     window.addEventListener('blur', clear)
     return () => { window.removeEventListener('keydown', keydown); window.removeEventListener('keyup', keyup); window.removeEventListener('mousemove', pointer); window.removeEventListener('blur', clear); clear() }
   }, [screen, runtime, mapSector, debugOpen, worldReady])
@@ -234,7 +297,8 @@ export default function App() {
     if (screen !== 'playing' || !worldReady || !(event.target instanceof HTMLCanvasElement)) return
     if (event.pointerType === 'mouse' && screen === 'playing' && !document.pointerLockElement) {
       const canvas = event.currentTarget.querySelector('canvas')
-      canvas?.requestPointerLock?.()
+      try { void canvas?.requestPointerLock?.()?.catch(() => { /* Browser may reject focus or pointer lock. Keep the world running. */ }) }
+      catch { /* Some browser hosts reject synchronously. */ }
     }
   }
   return <main className="app-shell">
@@ -245,9 +309,9 @@ export default function App() {
       <div className="menu-footer"><span>PROTÓTIPO JOGÁVEL · V0.1</span><span>MATINHOS, PR</span></div>
     </div></div>}
     {screen !== 'menu' && <div className="game-stage" onPointerDown={requestMouse}>
-      <WorldSession onMenu={returnToMenu} onRestoreGraphics={restoreGraphics} onReadyChange={setWorldReady} runtime={runtime} mode={cameraMode} quality={settings.graphicsQuality} paused={screen !== 'playing'} worldMap={settings.worldMap} onSectorChange={onSectorChange} diagnosticsEnabled={screen === 'playing' && (debugOpen || benchmarkActive)} onDiagnostics={onRenderDiagnostics} frustumCullingEnabled={frustumCullingEnabled} diagnosticLayers={diagnosticLayers} diagnosticPhysics={diagnosticPhysics} diagnosticDpr={diagnosticDpr} diagnosticShadowSize={diagnosticShadowSize} />
+      <WorldSession onMenu={returnToMenu} onRestoreGraphics={restoreGraphics} onReadyChange={setWorldReady} runtime={runtime} mode={cameraMode} quality={settings.graphicsQuality} paused={screen !== 'playing'} worldMap={settings.worldMap} onSectorChange={onSectorChange} diagnosticsEnabled={screen === 'playing' && (debugOpen || benchmarkActive)} onDiagnostics={onRenderDiagnostics} onBenchmarkFrame={benchmarkActive ? onBenchmarkFrame : undefined} frustumCullingEnabled={frustumCullingEnabled} diagnosticLayers={diagnosticLayers} diagnosticPhysics={diagnosticPhysics} diagnosticDpr={diagnosticDpr} diagnosticShadowSize={diagnosticShadowSize} />
       <div className="game-topbar"><div className="mini-brand"><span className="brand-icon">V</span> VIDA <b>CAIÇARA</b></div><div className="location-tag"><span className="live-dot" /> {settings.worldMap === 'litoral-conectado' ? 'LITORAL DO PARANÁ' : 'MATINHOS'} <i>•</i> {settings.worldMap === 'demo' ? 'CENÁRIO DEMONSTRATIVO' : settings.worldMap === 'litoral-conectado' ? 'GUARATUBA · MATINHOS · PONTAL · PARANAGUÁ · ILHA DO MEL · © OSM' : settings.worldMap === 'matinhos-urbano-expandido' ? <>FAIXA URBANA EXPANDIDA <i>•</i> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>© OSM</a> + Microsoft footprints</> : <>PRAIA CENTRAL · OSM <i>•</i> <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer" style={{ color: 'inherit' }}>© OpenStreetMap contributors</a></>}</div><button className="pause-button" onClick={pause} aria-label="Pausar jogo">Ⅱ <span>PAUSAR</span></button></div>
-      <div className="game-bottom"><div className="movement-hint">{runtime.vehicle.driving?<><span>W A S D</span> dirigir <i>·</i> <span>ESPAÇO</span> freio de mão <i>·</i> <span>E</span> sair</>:<><span>W A S D</span> mover <i>·</i> <span>SHIFT</span> correr <i>·</i> <span>ESPAÇO</span> pular</>}</div><div className="camera-status"><span className="camera-dot" /> {cameraMode === 'third-person' ? 'TERCEIRA PESSOA' : 'PRIMEIRA PESSOA'} <kbd>V</kbd>{mapSector && <> <kbd>M</kbd> mapa</>}</div></div>
+      <div className="game-bottom"><div className="movement-hint">{runtime.vehicle.driving?runtime.vehicle.modelId==='fire-helicopter'?<><span>W A S D</span> inclinar <i>·</i> <span>Q/F</span> girar <i>·</i> <span>ESPAÇO/CTRL</span> subir/descer <i>·</i> <span>I</span> motor <i>·</i> <span>E</span> sair</>:<><span>W A S D</span> dirigir <i>·</i> <span>ESPAÇO</span> freio de mão <i>·</i> <span>E</span> sair</>:<><span>W A S D</span> mover <i>·</i> <span>SHIFT</span> correr <i>·</i> <span>ESPAÇO</span> pular</>}</div><div className="camera-status"><span className="camera-dot" /> {cameraMode === 'third-person' ? 'TERCEIRA PESSOA' : 'PRIMEIRA PESSOA'} <kbd>V</kbd>{mapSector && <> <kbd>M</kbd> mapa</>}</div></div>
       <div className="mobile-camera-status"><span className="camera-dot" /> {cameraMode === 'third-person' ? 'TERCEIRA PESSOA' : 'PRIMEIRA PESSOA'}</div>
       {!runtime.vehicle.driving&&<MobileControls runtime={runtime} onPause={pause} onCamera={toggleCamera} />}
       {mapSector && screen !== 'map' && <MiniMap sector={mapSector} player={mapPlayer} onOpen={() => setScreen('map')} visible={runtime.debug.minimapVisible} />}
@@ -260,7 +324,7 @@ export default function App() {
         diagnosticPhysics={diagnosticPhysics} onDiagnosticPhysics={(setting, enabled) => setDiagnosticPhysics((current) => ({ ...current, [setting]: enabled }))}
         diagnosticDpr={diagnosticDpr} onDiagnosticDpr={setDiagnosticDpr}
         diagnosticShadowSize={diagnosticShadowSize} onDiagnosticShadowSize={setDiagnosticShadowSize}
-        benchmarkStatus={benchmarkStatus} benchmarkActive={benchmarkActive} benchmarkSummary={benchmarkSummary} onStartBenchmark={startBenchmark}
+        benchmarkStatus={benchmarkStatus} benchmarkActive={benchmarkActive} benchmarkSummary={benchmarkSummary} onStartBenchmark={startBenchmark} onStartMovementBenchmark={startMovementBenchmark} onStopBenchmark={stopBenchmark} movementScenario={movementScenario} onMovementScenario={setMovementScenario} onExportBenchmark={exportBenchmark}
         onFly={() => { runtime.debug.fly = !runtime.debug.fly; runtime.debug.vertical = 0; setRuntimeRevision((revision) => revision + 1) }}
         onSpeed={(speed) => { runtime.debug.speed = speed; setRuntimeRevision((revision) => revision + 1) }}
         onMinimap={(visible) => { runtime.debug.minimapVisible = visible; setRuntimeRevision((revision) => revision + 1) }}

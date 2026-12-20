@@ -1,1 +1,1 @@
-{"category":"roads","features":[{"id":"way/727939522:0","centerline":[[20.246,28708.317],[23.514,28702.892],[22.872,28697.008],[19.964,28685.39],[-18.0,28616.129]],"kind":"street","width":6.0,"highway":"residential","name":"Beco Oito","surface":""}]}
+{"category":"roads","features":[{"id":"way/727939522:0","centerline":[[20.246,28708.317],[23.514,28702.892],[22.872,28697.008],[19.964,28685.39],[-18.0,28616.129]],"kind":"street","width":6.0,"highway":"residential","name":"Beco Oito","surface":"","osmId":"727939522"}]}

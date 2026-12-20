@@ -9,11 +9,11 @@ import { findVehiclePlacement } from '../src/core/vehicles/VehiclePlacement'
 beforeAll(async()=>{await R.init()})
 describe('vehicle control and interaction rules',()=>{
  it('brakes before reverse and caps forward/reverse drive',()=>{
-  expect(vehicleControls(-1,0,false,10,120)).toMatchObject({force:0,brake:950})
+  expect(vehicleControls(-1,0,false,10,120)).toMatchObject({force:0,brake:DEFAULT_VEHICLE_TUNING.serviceBrake})
   expect(vehicleControls(-1,0,false,0,120).force).toBeLessThan(0)
   expect(vehicleControls(-1,0,false,-6,120).force).toBe(0)
   expect(vehicleControls(1,0,false,34,120).force).toBe(0)
-  expect(vehicleControls(1,0,true,10,120)).toMatchObject({force:0,brake:0,rearBrake:340})
+  expect(vehicleControls(1,0,true,10,120)).toMatchObject({force:0,brake:0,rearBrake:DEFAULT_VEHICLE_TUNING.handBrake})
  })
  it('reduces steering at speed and handles malformed speed limits',()=>{
   expect(Math.abs(vehicleControls(1,1,false,30,120).steering)).toBeLessThan(Math.abs(vehicleControls(1,1,false,0,120).steering))
@@ -126,7 +126,7 @@ it('searches a bounded fan and reports the actual placement failure',()=>{
 import { DEFAULT_VEHICLE_TUNING, clampVehicleTuning, naturalResistance } from '../src/core/vehicles/VehicleTuning'
 it('coasts without automatic wheel brake and keeps handbrake on rear axle',()=>{
  expect(vehicleControls(0,0,false,12,120).brake).toBe(0)
- expect(vehicleControls(0,0,true,12,120)).toMatchObject({brake:0,rearBrake:340})
+ expect(vehicleControls(0,0,true,12,120)).toMatchObject({brake:0,rearBrake:DEFAULT_VEHICLE_TUNING.handBrake})
  expect(naturalResistance(20,DEFAULT_VEHICLE_TUNING)).toBeGreaterThan(naturalResistance(10,DEFAULT_VEHICLE_TUNING))
  expect(clampVehicleTuning('rearGrip',Infinity)).toBe(DEFAULT_VEHICLE_TUNING.rearGrip)
 })

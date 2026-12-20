@@ -13,7 +13,8 @@ from elevation import build_terrain_grid, terrain_elevation_at
 from streaming import generate
 
 
-def export(responses):
+def export(responses, output_root=ROOT):
+    output_root.mkdir(parents=True, exist_ok=True)
     project=Transformer.from_crs(4326,31982,always_xy=True).transform
     region_polygons=[transform(project,box(*bbox)) for _,_,bbox,_ in REGIONS]
     boundary=unary_union(region_polygons)
@@ -59,8 +60,10 @@ def export(responses):
                     'kind':'trail' if trail else 'street','width':max(1,min(30,width)),'highway':highway,
                     'name':str(tags.get('name','')),'surface':str(tags.get('surface','')),
                     **{dst:str(tags[src]) for src,dst in [('bridge','bridge'),('bridge:structure','bridgeStructure'),('level','level'),('tunnel','tunnel'),('ele','ele'),('incline','incline'),('lanes','lanes')] if src in tags},
+                    **{dst:str(tags[src]) for src,dst in [('sidewalk','sidewalk'),('sidewalk:left','sidewalkLeft'),('sidewalk:right','sidewalkRight'),('service','service'),('cycleway','cycleway'),('shoulder','shoulder'),('smoothness','smoothness'),('turn:lanes','turnLanes'),('junction','junction'),('crossing','crossing'),('lit','lit'),('width','widthTag'),('maxspeed','maxspeed')] if src in tags},
+                    **({'oneway':str(tags['oneway']).lower() in ('yes','true','1','-1')} if 'oneway' in tags else {}),
                     **({'layer':int(tags['layer'])} if str(tags.get('layer','')).lstrip('-').isdigit() else {}),
-                    'osmId':str(e.get('id',identity))})
+                    'osmId':str(idx[1])})
         kind=tags.get('water') or tags.get('waterway') or ('natural_water' if tags.get('natural')=='water' else None)
         if kind:
             polys=geometry_parts(geom,(Polygon,));width=None
@@ -78,8 +81,11 @@ def export(responses):
     ocean=unary_union(ocean_polygons(coast,rectangle)).intersection(boundary)
     if ocean.is_empty:raise ValueError('Coastline did not produce an ocean mask; refusing altitude fallback')
     for i,p in enumerate(geometry_parts(ocean,(Polygon,))):water.append({'id':f'ocean:{i}','kind':'ocean','name':'Oceano Atlântico / estuários','elevation':0,'rings':polygon_rings(p,*origin)})
-    # Preserve existing supplemental footprints in the expanded historical dataset.
-    legacy=json.loads((ROOT/'public/maps/sectors/matinhos-urbano-expandido.json').read_text())
+    # Preserve the full connected-sector supplemental footprint set when updating
+    # only OSM-derived attributes. The expanded Matinhos set is merely a fallback.
+    legacy_path=ROOT/'public/maps/sectors/litoral-conectado.json'
+    if not legacy_path.exists():legacy_path=ROOT/'public/maps/sectors/matinhos-urbano-expandido.json'
+    legacy=json.loads(legacy_path.read_text())
     buildings.extend(b for b in legacy['buildings'] if b.get('source','').startswith('Microsoft'))
     local=lambda p:[round(p[0]-origin[0],3),round(p[1]-origin[1],3)]
     destinations=[]
@@ -97,9 +103,10 @@ def export(responses):
         'destinations':destinations,'spawn':spawn,'spawnElevation':terrain_elevation_at(terrain,*spawn),'terrain':terrain,
         'buildings':buildings,'roads':roads,'vegetation':vegetation,'water':water,'pointsOfInterest':pois,
         'metadata':{'source':'OpenStreetMap / Copernicus GLO-30 / Microsoft footprints (Matinhos)','attribution':'© OpenStreetMap contributors; Copernicus DEM; Microsoft Global ML Building Footprints','license':'ODbL-1.0; Copernicus DEM license; CDLA-Permissive-2.0','retrievedAt':stamp,'osmSnapshots':[r.get('osm3s',{}) for r in responses],'playableAreaKm2':boundary.area/1e6}}
-    output=ROOT/'public/maps/sectors/litoral-conectado.json'
+    output=output_root/'public/maps/sectors/litoral-conectado.json'
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':'),allow_nan=False))
-    dest=ROOT/'public/maps/streaming/litoral-conectado'
+    dest=output_root/'public/maps/streaming/litoral-conectado'
     manifest=generate(output,dest)
     # Derived per-sector DEM blocks: source samples are copied, never independently warped.
     pages=[];sectors=[]
@@ -137,7 +144,10 @@ def export(responses):
     manifest['sectors']=sectors;manifest['playableAreaKm2']=boundary.area/1e6;manifest['destinations']=destinations
     (dest/'manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,separators=(',',':')))
     audit={'generatedAt':stamp,'areaKm2':boundary.area/1e6,'gridSpacingMeters':30,'blockCells':32,'regions':destinations,'sectors':len(sectors),'terrainPages':len(pages),'resources':len(manifest['resources']),'counts':{k:len(data[k]) for k in ('buildings','roads','vegetation','water','pointsOfInterest')},'oceanKm2':ocean.area/1e6,'oceanPolygons':len(geometry_parts(ocean,(Polygon,))),'sourcePreserved':True}
-    (ROOT/'docs/benchmarks/phase04-corridor-import.json').write_text(json.dumps(audit,ensure_ascii=False,indent=2))
-    from clip_dem import run as clip_dem
-    clip_dem()
+    audit_path=output_root/'docs/benchmarks/phase04-corridor-import.json'
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    audit_path.write_text(json.dumps(audit,ensure_ascii=False,indent=2))
+    if output_root == ROOT:
+        from clip_dem import run as clip_dem
+        clip_dem()
     print(json.dumps(audit,ensure_ascii=False),flush=True)

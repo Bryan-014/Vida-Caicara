@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildingCollisionLod, createRenderProfile, distanceToCell, GRAPHICS_PRESETS, partitionWorldFeatures, resolveTerrainStride, resolveWorldLod, splitRoadsIntoCells, type WorldCell } from '../src/core/world/SpatialRendering'
+import { buildingCollisionLod, createRenderProfile, distanceToCell, GRAPHICS_PRESETS, partitionWorldFeatures, resolveTerrainStride, resolveWorldLod, shouldCellCollide, splitRoadsIntoCells, type WorldCell } from '../src/core/world/SpatialRendering'
 import type { MapBuilding, MapRoad } from '../src/core/world/MapData'
 import * as THREE from 'three'
 import { classifyCellFrustum, updateCameraFrustum } from '../src/core/world/FrustumCulling'
@@ -10,6 +10,14 @@ const road = (id: string, centerline: [number, number][]): MapRoad => ({ id, cen
 const length = (points: [number, number][]) => points.slice(1).reduce((sum, point, i) => sum + Math.hypot(point[0] - points[i][0], point[1] - points[i][1]), 0)
 
 describe('spatial rendering cells', () => {
+  it('keeps immediate flight collision cells and restores the wider ground radius', () => {
+    const cell = { minX: 500, maxX: 700, minZ: 0, maxZ: 200 } as WorldCell
+    const player = { x: 0, z: 100 }
+    expect(shouldCellCollide(player, cell, false, 450)).toBe(false)
+    expect(shouldCellCollide(player, cell, false, 950)).toBe(true)
+    expect(shouldCellCollide({ x: 75, z: 100 }, cell, false, 450)).toBe(true)
+    expect(shouldCellCollide(player, cell, true, 450)).toBe(true)
+  })
   it('keeps each building whole and preserves original coordinates while grouping map layers', () => {
     const house = building('crosses-boundary', [[395, 8], [405, 8], [405, -8], [395, -8]])
     const roadLayer = road('road', [[380, 0], [420, 0]])

@@ -47,6 +47,8 @@ describe('visible world startup and recovery', () => {
     await render()
     expect(host.querySelector('canvas')).toBeTruthy()
     expect(host.querySelector('[role="alert"]')).toBeNull()
+    expect(host.querySelector('[role="status"]')).toBeTruthy()
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 650)) })
     expect(host.querySelector('[role="status"]')).toBeNull()
     expect(ready).toHaveBeenLastCalledWith(true)
   })

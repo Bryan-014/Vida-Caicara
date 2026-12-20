@@ -3,18 +3,20 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { MutableRefObject } from 'react'
 import type { DynamicRayCastVehicleController } from '@dimforge/rapier3d-compat'
-import { COMPACT } from './VehicleConfig'
+import { COMPACT, type VehicleModelConfig } from './VehicleConfig'
+import { PoliceModel } from './PoliceModel'
 import type { GameRuntime } from '../input/runtime'
 
-export function VehicleVisual({runtime,controller}:{runtime:GameRuntime;controller:MutableRefObject<DynamicRayCastVehicleController|null>}) {
+export function VehicleVisual({runtime,controller,config=COMPACT}:{runtime:GameRuntime;controller:MutableRefObject<DynamicRayCastVehicleController|null>;config?:VehicleModelConfig}) {
   const paint=useMemo(()=>new THREE.MeshStandardMaterial({color:runtime.vehicle.color,roughness:.65}),[runtime])
   const materials=useMemo(()=>({trim:new THREE.MeshStandardMaterial({color:'#242d30'}), glass:new THREE.MeshStandardMaterial({color:'#719da5',roughness:.23}), light:new THREE.MeshStandardMaterial({color:'#fff2c2'}), rear:new THREE.MeshStandardMaterial({color:'#b92e32'}), hub:new THREE.MeshStandardMaterial({color:'#afbab8',metalness:.4})}),[])
   const wheels=useMemo(()=>COMPACT.wheels.map(()=>new THREE.Group()),[])
   useEffect(()=>()=>{paint.dispose();Object.values(materials).forEach(m=>m.dispose())},[paint,materials])
-  useFrame(()=>{paint.color.set(runtime.vehicle.color);const c=controller.current;if(!c)return
+  useFrame(()=>{if(config.id!=='compact-01')return;paint.color.set(runtime.vehicle.color);const c=controller.current;if(!c)return
     wheels.forEach((w,i)=>{w.position.set(COMPACT.wheels[i][0],-(c.wheelSuspensionLength(i)??.32),COMPACT.wheels[i][2]);w.rotation.y=c.wheelSteering(i)??0;w.children[0].rotation.x=c.wheelRotation(i)??0})
   })
   const box=(key:string,p:[number,number,number],s:[number,number,number],material:THREE.Material)=> <mesh key={key} position={p} material={material} castShadow receiveShadow><boxGeometry args={s}/></mesh>
+  if(config.id==='police-suv')return <PoliceModel runtime={runtime} controller={controller}/>
   return <group name="debug-vehicle-visual">
     {box('body',[0,.15,0],[1.7,.5,4],paint)}
     {box('cabin',[0,.68,.15],[1.5,.62,2.1],paint)}

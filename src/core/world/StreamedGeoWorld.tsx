@@ -9,6 +9,7 @@ import { sectorLocalBounds } from './MapData'
 import { validateMapSector } from './validateMapSector'
 import { distanceToResource, emptyStreamingRuntime, LOW_STREAM_BUDGET, selectStreamResources, validateStreamingManifest, WorldStreamCache, type StreamingManifest, type ResourcePayload } from './WorldStreaming'
 import { isWater, updateTeleportProgress, failTeleport, destinationFor } from './Teleport'
+import { loadPilotBuildingPage } from './BuildingPilotLoader'
 
 /** Pilot: common DEM/hydrography + bounded category pages, without monolithic detail JSON. */
 export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }: {
@@ -22,7 +23,9 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
     let dem: DemStreamCache | undefined
     const prefix = `/maps/streaming/${encodeURIComponent(sectorId)}/`
     const metrics: MapSectorLoadMetrics = { responseMs: 0, bodyReadMs: 0, jsonParseMs: 0, jsonBytes: 0 }
-    runtime.streaming = { ...emptyStreamingRuntime(), active: true }
+    runtime.streaming = { ...emptyStreamingRuntime(), active: true,
+      publicationIntervalSeconds: runtime.debug.publicationIntervalSeconds ?? 1,
+      publication: { count: 0, composeMs: 0, lastAt: 0, commits: 0, commitMs: 0, maxCommitMs: 0, recentCommitMs: 0 } }
     const read = async (path: string, signal: AbortSignal, maxBytes: number) => {
       const started = performance.now()
       const response = await fetch(prefix + path, { signal })
@@ -36,7 +39,9 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
       if (bytes > maxBytes) throw Error(`Recurso excede orçamento: ${path}`)
       const parseStarted = performance.now()
       const data: unknown = JSON.parse(text)
-      metrics.jsonParseMs += performance.now() - parseStarted
+      const parseMs = performance.now() - parseStarted
+      metrics.jsonParseMs += parseMs
+      if (parseMs > 8) runtime.streaming.lastEvent = { name: `JSON.parse ${path}`, cell: runtime.streaming.cell, durationMs: parseMs, at: performance.now() }
       if (!controller.signal.aborted) onLoadMetrics?.({ ...metrics })
       return data
     }
@@ -48,6 +53,25 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
       if (base.origin.some((n, i) => n !== manifest.globalOrigin[i])) throw Error('Origem territorial incompatível')
       if (controller.signal.aborted) return
       cache = new WorldStreamCache(manifest, LOW_STREAM_BUDGET, async (resource, signal) => {
+        if (/^(?:1_[1-4]|6_41)_buildings$/.test(resource.id) && runtime.hlod.options.dataMode !== 'json') {
+          try {
+            const pilot = await loadPilotBuildingPage(prefix, resource.id, runtime.hlod.options.dataMode === 'mesh', signal)
+            const payload: ResourcePayload = { category: 'buildings', features: pilot.features }
+            validateMapSector({ ...base, buildings: pilot.features }, sectorId)
+            runtime.streaming.pilot = { source: pilot.meshes ? 'VCBS1 + VCBM1' : 'VCBS1', readMs: pilot.readMs,
+              inflateMs: pilot.inflateMs, decodeMs: pilot.decodeMs, totalMs: pilot.totalMs, bytes: pilot.compressedBytes, transferBytes: pilot.transferBytes }
+            const totals = runtime.streaming.pilotTotals ?? { pages: 0, meshGroups: 0, readMs: 0, inflateMs: 0, decodeMs: 0, totalMs: 0, bytes: 0, transferBytes: 0, fallbacks: 0 }
+            totals.pages++; totals.meshGroups += pilot.meshes; totals.readMs += pilot.readMs; totals.inflateMs += pilot.inflateMs
+            totals.decodeMs += pilot.decodeMs; totals.totalMs += pilot.totalMs; totals.bytes += pilot.compressedBytes; totals.transferBytes += pilot.transferBytes
+            runtime.streaming.pilotTotals = totals
+            return payload
+          } catch (error) {
+            if (signal.aborted) throw error
+            runtime.streaming.pilot = { source: 'JSON fallback', readMs: 0, inflateMs: 0, decodeMs: 0, totalMs: 0, bytes: 0, transferBytes: 0, fallback: String(error) }
+            runtime.streaming.pilotTotals ??= { pages: 0, meshGroups: 0, readMs: 0, inflateMs: 0, decodeMs: 0, totalMs: 0, bytes: 0, transferBytes: 0, fallbacks: 0 }
+            runtime.streaming.pilotTotals.fallbacks++
+          }
+        }
         const payload = await read(resource.path, signal, resource.bytes) as ResourcePayload
         // Validate every downloaded feature before Three/Rapier sees it.
         validateMapSector({ ...base, [resource.category]: payload.features }, sectorId)
@@ -65,6 +89,10 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
       runtime.streaming.canEnter = (p, fly) => {
         const current = state.current
         if (!current || p.x < bounds.minEast || p.x > bounds.maxEast || -p.z < bounds.minNorth || -p.z > bounds.maxNorth){runtime.streaming.gateReason='Fora dos limites do DEM';return false}
+        if(runtime.teleport.status==='preparing'&&runtime.teleport.destination&&Math.hypot(p.x-runtime.teleport.destination.x,p.z-runtime.teleport.destination.z)<1
+          && (!runtime.teleport.validated || runtime.teleport.pagesReady<runtime.teleport.pagesNeeded || runtime.teleport.demReady<runtime.teleport.demNeeded)){
+          runtime.streaming.gateReason='Recursos essenciais do teleporte ainda indisponíveis';return false
+        }
         if(fly){runtime.streaming.gateReason='';return true}
         if(surfaceAt(base,p.x,p.z).type==='unknown'){runtime.streaming.gateReason='Sem cobertura jogável';return false}
         if(runtime.teleport.status==='preparing'&&runtime.teleport.destination&&Math.hypot(p.x-runtime.teleport.destination.x,p.z-runtime.teleport.destination.z)<1&&!runtime.teleport.validated)return false
@@ -78,18 +106,20 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
     })().catch(e => { if (!controller.signal.aborted) setError(String(e)) })
     return () => { controller.abort(); cache?.dispose(); dem?.dispose(); state.current = null; runtime.streaming = emptyStreamingRuntime() }
   }, [sectorId, runtime, onLoadMetrics])
-  useFrame((_, dt) => {
+  useFrame(({ clock }, dt) => {
     const s = state.current
     if (!s) return
     s.frames++; s.elapsed += dt; s.publishElapsed += dt
+    if (runtime.debug.streamingFrozen && s.published) { s.elapsed = 0; s.last = { ...runtime.player.position }; return }
     if (s.elapsed < .2) return
     const started = performance.now()
     const p = s.published ? runtime.player.position : s.last
     const velocity = { x: (p.x - s.last.x) / s.elapsed, z: (p.z - s.last.z) / s.elapsed }
     const target = ['preparing', 'ready'].includes(runtime.teleport.status) ? runtime.teleport.destination : undefined
-    const preparationTarget=target??runtime.vehicle.ahead
+    const preparationTarget=target??(runtime.vehicle.driving ? runtime.vehicle.ahead : undefined)
     s.dem?.reconcile(p,preparationTarget,Math.min(3600,Math.max(1800,runtime.settings.visibilityDistanceMeters)))
-    if(s.dem && s.demRevision!==s.dem.revision){
+    const demChanged = Boolean(s.dem && s.demRevision !== s.dem.revision)
+    if(s.dem && demChanged){
       s.demRevision=s.dem.revision
       s.base.terrain!.detailTiles!.clear()
       for(const {terrain} of s.dem.resident.values())s.base.terrain!.detailTiles!.set(demKey(terrain.minEast,terrain.minNorth),terrain)
@@ -101,7 +131,10 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
       const ground=sampleTerrainSurfaceElevation(s.base.terrain,target.x,-target.z)
       target.y=ground+(target.y-target.ground);target.ground=ground
     }
-    s.cache.reconcile(selectStreamResources(s.manifest, p, velocity, Math.min(runtime.settings.visibilityDistanceMeters, 2200), preparationTarget, new Set([...s.cache.entries.values()].filter(e=>e.state === 'available').map(e=>e.resource.id))))
+    s.cache.reconcile(selectStreamResources(s.manifest, p, velocity, Math.min(runtime.settings.visibilityDistanceMeters, 2200), preparationTarget, new Set([...s.cache.entries.values()].filter(e=>e.state === 'available').map(e=>e.resource.id)), {
+      altitude: Math.max(0, runtime.player.position.y),
+      preparationSeconds: runtime.vehicle.driving ? 4 : 2,
+    }))
     s.cache.prepare()
     if(target){
       const tp=runtime.teleport
@@ -115,21 +148,34 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
       else if(demError)failTeleport(tp,`Bloco DEM ${demError.id}: ${s.dem?.failed.get(demError.id)}.`)
       else updateTeleportProgress(tp,{pagesNeeded:neededPages.length,pagesRequested:neededPages.filter(r=>['requested','loading','preparing','available'].includes(s.cache.entries.get(r.id)?.state??'')).length,waitingPreparation:neededPages.filter(r=>s.cache.entries.get(r.id)?.state==='preparing').length,pagesReady:neededPages.filter(r=>s.cache.entries.get(r.id)?.state==='available').length,demNeeded:demPages.length,demReady:demPages.filter(p=>s.dem?.resident.has(p.id)).length,collidersNeeded:tp.collidersNeeded,collidersReady:tp.collidersReady,budgetLimited:runtime.resources.used.colliders>=runtime.resources.limits.colliders||runtime.resources.used.geometries>=runtime.resources.limits.geometries})
       if(tp.status==='preparing'&&!tp.validated&&neededPages.every(r=>s.cache.entries.get(r.id)?.state==='available')&&demPages.every(p=>s.dem?.resident.has(p.id))){
-        try{const exact=destinationFor(s.cache.compose(s.base),target.x,target.z,'custom',target.y-target.ground,runtime.player.position);target.y=exact.y;target.ground=exact.ground;target.water=exact.water;tp.validated=true;tp.lastProgress=performance.now()}
+        try{const exact=destinationFor(s.cache.compose(s.base),target.x,target.z,target.fly?'custom':'surface',Math.max(1.05,target.y-target.ground),runtime.player.position);target.y=exact.y;target.ground=exact.ground;target.water=exact.water;tp.validated=true;tp.lastProgress=performance.now()}
         catch(error){failTeleport(tp,`Destino inválido após DEM detalhado: ${String(error)}.`)}
       }
     }
     Object.assign(runtime.streaming, s.cache.stats(), { cell: `${Math.floor(p.x / 800)}_${Math.floor(-p.z / 800)}` })
     const physicsKey = [...s.cache.entries.values()].filter(e => e.resource.category === 'buildings' && e.state === 'available' && (distanceToResource(e.resource,p)<240 || (preparationTarget && distanceToResource(e.resource,preparationTarget)<240))).map(e=>e.resource.id).join('|')
     const physicsChanged = s.physicsKey !== physicsKey
-    if (s.revision !== s.cache.revision && (s.published || (s.cache.collisionDataReady(p) && (!s.dem || s.dem.ready(p)))) && (!s.published || physicsChanged || s.publishElapsed >= 1 || !s.cache.stats().preparing)) {
-      s.revision = s.cache.revision
-      if (physicsChanged || !s.published) s.frames = 0
-      s.physicsKey = physicsKey; s.publishElapsed = 0; s.published = true
-      onLoaded(s.cache.compose(s.base))
+    const publicationInterval = runtime.debug.publicationIntervalSeconds ?? 1
+    runtime.streaming.publicationIntervalSeconds = publicationInterval
+    if (s.revision !== s.cache.revision && (s.published || (s.cache.collisionDataReady(p) && (!s.dem || s.dem.ready(p)))) && (!s.published || physicsChanged || demChanged || s.publishElapsed >= publicationInterval)) {
+      const publish = () => {
+        s.revision = s.cache.revision
+        if (physicsChanged || !s.published) s.frames = 0
+        s.physicsKey = physicsKey; s.publishElapsed = 0; s.published = true
+        const composeStarted = performance.now()
+        onLoaded(s.cache.compose(s.base))
+        const finished = performance.now()
+        if (runtime.streaming.publication) { runtime.streaming.publication.count++; runtime.streaming.publication.composeMs += finished - composeStarted; runtime.streaming.publication.lastAt = finished }
+        runtime.streaming.lastEvent = { name: 'publicação territorial / React', cell: runtime.streaming.cell, durationMs: finished - composeStarted, at: finished }
+      }
+      // First paint and changes to nearby physics/DEM take priority. Other
+      // publications wait for a frame without geometry or HLOD integration.
+      if (!s.published || physicsChanged || demChanged) publish()
+      else runtime.resources.run(clock.elapsedTime, publish, false, 'publication')
     }
     if (!s.published && s.cache.stats().failed) setError('Falha no carregamento inicial de recursos territoriais. Tente novamente.')
     runtime.streaming.preparationMs = performance.now() - started
+    if (runtime.streaming.preparationMs > 8) runtime.streaming.lastEvent = { name: 'seleção e preparação de streaming', cell: runtime.streaming.cell, durationMs: runtime.streaming.preparationMs, at: performance.now() }
     s.elapsed = 0; s.last = { x: p.x, z: p.z }
   })
   if (error) throw Error(`Streaming indisponível: ${error}`)

@@ -1,1 +1,1 @@
-{"category":"roads","features":[{"id":"way/1065376544:0","centerline":[[-642.336,25596.207],[-598.804,25644.251],[-460.844,25495.587],[-301.476,25559.881]],"kind":"street","width":6.0,"highway":"residential","name":"","surface":""}]}
+{"category":"roads","features":[{"id":"way/1065376544:0","centerline":[[-642.336,25596.207],[-598.804,25644.251],[-460.844,25495.587],[-301.476,25559.881]],"kind":"street","width":6.0,"highway":"residential","name":"","surface":"","osmId":"1065376544"}]}

@@ -2,11 +2,12 @@ import type { World, Collider, RigidBody } from '@dimforge/rapier3d-compat'
 import type Rapier from '@dimforge/rapier3d-compat'
 import * as THREE from 'three'
 import type { GameRuntime } from '../input/runtime'
+import type { VehicleModelConfig } from './VehicleConfig'
 export type PlacementResult = {position:{x:number;y:number;z:number};reason:''}|{position:null;reason:string;preparing:boolean}
 /** Physical support and full cabin clearance, with a specific rejection reason. */
-export function inspectVehiclePlacement(world:World,rapier:typeof Rapier,runtime:GameRuntime,p:{x:number;y:number;z:number},yaw:number,own?:RigidBody,person=false):PlacementResult {
+export function inspectVehiclePlacement(world:World,rapier:typeof Rapier,runtime:GameRuntime,p:{x:number;y:number;z:number},yaw:number,own?:RigidBody,person=false,config?:VehicleModelConfig):PlacementResult {
  const q=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),yaw)
- const samples=person?[[0,0]]:[[0,0],[-.79,-1.3],[.79,-1.3],[-.79,1.3],[.79,1.3]]
+ const samples=person?[[0,0]]:config?.category==='helicopter'?[[0,0],[-.8,-2],[.8,-2],[-.8,2],[.8,2]]:[[0,0],[-.79,-1.3],[.79,-1.3],[-.79,1.3],[.79,1.3]]
  const heights:number[]=[]
  for(const [x,z] of samples){
   const o=new THREE.Vector3(x,0,z).applyQuaternion(q).add(new THREE.Vector3(p.x,p.y+8,p.z))
@@ -24,9 +25,9 @@ export function inspectVehiclePlacement(world:World,rapier:typeof Rapier,runtime
   heights.push(o.y-hit.timeOfImpact)
  }
  if(Math.max(...heights)-Math.min(...heights)>(person?.35:1))return {position:null,reason:'Inclinação incompatível',preparing:false}
- const pos={x:p.x,y:Math.max(...heights)+(person?1.05:.85),z:p.z}
+ const pos={x:p.x,y:Math.max(...heights)+(person?1.05:config?.category==='helicopter'?1.35:.85),z:p.z}
  const center={...pos,y:pos.y+(person?0:.35)}
- const shape=person?new rapier.Capsule(.48,.34):new rapier.Cuboid(.95,.65,2.15)
+ const shape=person?new rapier.Capsule(.48,.34):config?.category==='helicopter'?new rapier.Cuboid(3.3,.7,5.3):new rapier.Cuboid(.95,.65,2.15)
  const blocked=world.intersectionWithShape(center,q,shape,undefined,undefined,undefined,own,c=>(c.parent()?.userData as {category?:string}|undefined)?.category!=='player')
  return blocked?{position:null,reason:'Espaço ocupado por obstáculo',preparing:false}:{position:pos,reason:''}
 }

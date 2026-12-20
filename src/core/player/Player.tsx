@@ -6,7 +6,8 @@ import type { GameRuntime } from '../input/runtime'
 import type { CameraMode } from '../../shared/types/game'
 import { getMovementVector } from './movement'
 import { resolveAnimationState } from './animation'
-import { PlayerCharacter, type PlayerMotion } from './PlayerCharacter'
+import type { PlayerMotion } from './PlayerCharacter'
+import { SkinnedCharacter } from './SkinnedCharacter'
 import { mapCoordinateToWorld } from '../world/MapData'
 import { getFreeFlyDirection, getFreeFlySpeed } from './fly'
 import { failTeleport, teleportTimeout } from '../world/Teleport'
@@ -18,7 +19,7 @@ const RAY_DOWN = new THREE.Vector3(0, -1, 0)
 export function Player({ runtime, mode, spawn = [0, -2], baseElevation = 0, minimumTerrainElevation, profiling = false }: { runtime: GameRuntime; mode: CameraMode; spawn?: [number, number]; baseElevation?: number; minimumTerrainElevation?: number; profiling?: boolean }) {
   const body = useRef<any>(null)
   const visual = useRef<THREE.Group>(null)
-  const facingYaw = useRef(0)
+  const facingYaw = useRef(Math.PI)
   const { world, rapier } = useRapier()
   const rayOrigin = useRef(new THREE.Vector3())
   const jumpBuffer = useRef(0)
@@ -33,6 +34,7 @@ export function Player({ runtime, mode, spawn = [0, -2], baseElevation = 0, mini
   const spawnWorld = useRef(new THREE.Vector3())
   const flightDirection = useRef(new THREE.Vector3())
   const motion = useRef<PlayerMotion>({ state: 'idle', speed: 0, verticalSpeed: 0, grounded: false, landingRemaining: 0 })
+  const previousSpeed = useRef(0)
 
   spawnWorld.current.set(...mapCoordinateToWorld(spawn, baseElevation + 1.05))
 
@@ -75,9 +77,10 @@ export function Player({ runtime, mode, spawn = [0, -2], baseElevation = 0, mini
       const target=tp.destination!
       if (world.intersectionWithShape(target,{x:0,y:0,z:0,w:1},new rapier.Capsule(.48,.32),undefined,undefined,undefined,rb)) { failTeleport(tp,'Destino ocupado por colisão.');return }
       const old=rb.translation(); tp.previous={...old,ground:0,water:false,fly:runtime.debug.fly}
-      rb.setTranslation(target,true); rb.setNextKinematicTranslation(target)
       runtime.debug.fly=target.fly; flying.current=target.fly
       rb.setBodyType(target.fly?rapier.RigidBodyType.KinematicPositionBased:rapier.RigidBodyType.Dynamic,true)
+      rb.setTranslation(target,true)
+      if(target.fly) rb.setNextKinematicTranslation(target)
       rb.setGravityScale(target.fly?0:1,true)
       runtime.player.position={x:target.x,y:target.y,z:target.z}
       jumpBuffer.current=0; coyoteTime.current=0; lastGrounded.current=false; hasLeftGround.current=false; landingRemaining.current=0
@@ -193,6 +196,10 @@ export function Player({ runtime, mode, spawn = [0, -2], baseElevation = 0, mini
     motion.current.verticalSpeed = velocity.y
     motion.current.grounded = grounded
     motion.current.landingRemaining = landingRemaining.current
+    motion.current.sprintRequested = input.sprint
+    motion.current.acceleration = THREE.MathUtils.clamp((speed - previousSpeed.current) / Math.max(delta, 0.001), -15, 15)
+    previousSpeed.current = speed
+    motion.current.turnRate = 0
     if (visual.current) visual.current.visible = mode === 'third-person' && runtime.camera.distance > 1.45
 
     const facingSpeed = Math.hypot(nextX, nextZ)
@@ -201,6 +208,7 @@ export function Player({ runtime, mode, spawn = [0, -2], baseElevation = 0, mini
       const currentYaw = facingYaw.current
       const angle = Math.atan2(Math.sin(targetYaw - currentYaw), Math.cos(targetYaw - currentYaw))
       facingYaw.current = currentYaw + angle * (1 - Math.exp(-10 * delta))
+      motion.current.turnRate = THREE.MathUtils.clamp((facingYaw.current - currentYaw) / Math.max(delta, 0.001), -5, 5)
       if (visual.current) visual.current.rotation.y = facingYaw.current
     }
   }))
@@ -208,8 +216,8 @@ export function Player({ runtime, mode, spawn = [0, -2], baseElevation = 0, mini
   return <RigidBody ref={body} userData={{category:"player",owner:"player",source:"capsule"}} position={mapCoordinateToWorld(spawn, baseElevation + 1.05)} colliders={false} enabledRotations={[false, false, false]} linearDamping={0} friction={0}>
     <CapsuleCollider args={[0.48, 0.32]} />
     <group name="player-camera-anchor" position={[0, 0.75, 0]} />
-    <group ref={visual} name="player-visual">
-      <PlayerCharacter motion={motion} />
+    <group ref={visual} name="player-visual" rotation={[0, Math.PI, 0]}>
+      <SkinnedCharacter motion={motion} runtime={runtime} />
     </group>
   </RigidBody>
 }

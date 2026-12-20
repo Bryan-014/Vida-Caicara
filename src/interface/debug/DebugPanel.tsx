@@ -5,34 +5,72 @@ import type { CameraMode } from '../../shared/types/game'
 import { sampleTerrainElevation } from '../../core/world/MapData'
 import type { MapSector } from '../../core/world/MapData'
 import type { RenderDiagnostics } from '../../core/GameWorld'
-import { BENCHMARK_TARGET_SAMPLE_COUNT, type DiagnosticLayers, type DiagnosticPhysics } from '../../core/world/WorldDiagnostics'
+import type { DiagnosticLayers, DiagnosticPhysics } from '../../core/world/WorldDiagnostics'
+import type { FrameSummary } from '../../core/world/FrameBenchmark'
 import { useEffect, useState } from 'react'
+import { URBAN_PILOTS } from '../../core/world/UrbanPilots'
+import { CHARACTERS, CHARACTER_ANIMATIONS, type CharacterAnimation } from '../../core/player/CharacterCatalog'
+import { MOVEMENT_SCENARIOS, type MovementScenario } from '../../core/world/MovementBenchmark'
 
-export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics, frustumCullingEnabled, onFrustumCulling, diagnosticLayers, onDiagnosticLayer, onAllVisualLayers, diagnosticPhysics, onDiagnosticPhysics, diagnosticDpr, onDiagnosticDpr, diagnosticShadowSize, onDiagnosticShadowSize, benchmarkStatus, benchmarkActive, benchmarkSummary, onStartBenchmark, onFly, onSpeed, onMinimap, onTeleport, onCamera }: {
+export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics, frustumCullingEnabled, onFrustumCulling, diagnosticLayers, onDiagnosticLayer, onAllVisualLayers, diagnosticPhysics, onDiagnosticPhysics, diagnosticDpr, onDiagnosticDpr, diagnosticShadowSize, onDiagnosticShadowSize, benchmarkStatus, benchmarkActive, benchmarkSummary, onStartBenchmark, onStartMovementBenchmark, onStopBenchmark, movementScenario, onMovementScenario, onExportBenchmark, onFly, onSpeed, onMinimap, onTeleport, onCamera }: {
   runtime: GameRuntime; position: { x: number; y: number; z: number }; sector: MapSector | null; mode: CameraMode; renderDiagnostics?: RenderDiagnostics | null
   frustumCullingEnabled: boolean; onFrustumCulling: (enabled: boolean) => void
   diagnosticLayers: DiagnosticLayers; onDiagnosticLayer: (layer: keyof DiagnosticLayers, enabled: boolean) => void; onAllVisualLayers: (enabled: boolean) => void
   diagnosticPhysics: DiagnosticPhysics; onDiagnosticPhysics: (setting: keyof DiagnosticPhysics, enabled: boolean) => void
   diagnosticDpr: number | null; onDiagnosticDpr: (dpr: number | null) => void
   diagnosticShadowSize: 1024 | 2048 | null; onDiagnosticShadowSize: (size: 1024 | 2048 | null) => void
-  benchmarkStatus: string; benchmarkActive: boolean; onStartBenchmark: () => void
-  benchmarkSummary: { repetitions: number; sampleCounts: number[]; sufficientSamples: boolean; fpsMean: number; fpsRange: [number, number]; frameTimeMean: number; frameTimeP95: number; gpuMean: number | null; cpuSubmitMean: number; drawCalls: number; triangles: number; colliders: number } | null
+  benchmarkStatus: string; benchmarkActive: boolean; onStartBenchmark: () => void; onExportBenchmark: () => void
+  onStartMovementBenchmark: () => void; onStopBenchmark: () => void; movementScenario: MovementScenario; onMovementScenario: (scenario: MovementScenario) => void
+  benchmarkSummary: { runs: FrameSummary[]; valid: boolean; invalidReason: string } | null
   onFly: () => void; onSpeed: (speed: number) => void; onMinimap: (visible: boolean) => void; onTeleport: () => void; onCamera: () => void
 }) {
   const [, refresh] = useState(0)
+  const [pilotMode, setPilotMode] = useState<'surface' | 'aerial'>('surface')
+  const [pilotHeight, setPilotHeight] = useState(15)
   useEffect(() => { const id = window.setInterval(() => refresh(value => value + 1), 500); return () => window.clearInterval(id) }, [])
   const changeCollision = (update: () => void) => { update(); refresh(value => value + 1) }
+  const exportGraphicState = () => {
+    const state = { timestamp: new Date().toISOString(), sector: sector?.id, position, camera: runtime.camera,
+      quality: runtime.settings.graphicsQuality, visibilityDistanceMeters: runtime.settings.visibilityDistanceMeters,
+      diagnosticDpr, diagnosticShadowSize, frustumCullingEnabled, diagnosticLayers, diagnosticPhysics,
+      hlod: { options: runtime.hlod.options, stats: runtime.hlod.stats }, renderDiagnostics,
+      streaming: { region: runtime.streaming.region, cell: runtime.streaming.cell, loaded: runtime.streaming.loaded,
+        preparing: runtime.streaming.preparing, frozen: runtime.debug.streamingFrozen },
+      vehicle: { modelId: runtime.vehicle.modelId, driving: runtime.vehicle.driving, altitude: runtime.vehicle.altitude, agl: runtime.vehicle.agl } }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a'); link.href = url; link.download = `vida-caicara-grafico-${Date.now()}.json`; link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 0)
+  }
   return <aside className="debug-panel" aria-label="Painel de depuração">
     <header><h2>Depuração</h2><button disabled={runtime.vehicle.driving} onClick={onFly}>{runtime.debug.fly ? 'Desativar voo (F)' : 'Ativar voo (F)'}</button></header>
     <VehiclePanel runtime={runtime}/>
+    <section><h3>PERSONAGEM · ANIMAÇÕES</h3><div className="debug-grid">
+      <span>Modelo ativo</span><b>{CHARACTERS[runtime.character.model].label}</b>
+      <span>Animação / movimento</span><b>{runtime.character.animation} / {runtime.character.movement}</b>
+      <span>Velocidade física / reprodução</span><b>{runtime.character.speed.toFixed(2)} m/s / {runtime.character.playback.toFixed(2)}×</b>
+      <span>Mistura ativa</span><b>{runtime.character.blend}</b>
+      <span>Ossos / triângulos</span><b>{runtime.character.bones} / {runtime.character.triangles.toLocaleString('pt-BR')}</b>
+      <span>Animações disponíveis</span><b>{runtime.character.available.join(', ') || 'Carregando'}</b>
+    </div>
+      {runtime.character.error && <p role="alert">Falha no modelo: {runtime.character.error}</p>}
+      <label>Modelo <select aria-label="Modelo do personagem" value={runtime.character.selected} onChange={e => { runtime.character.selected = e.target.value as 'human-3d' | 'procedural'; runtime.character.preview = null; refresh(value => value + 1) }}><option value="human-3d">Human 3D</option><option value="procedural">Caiçara procedural</option></select></label>
+      <label>Pré-visualizar animação <select aria-label="Pré-visualizar animação do personagem" value={runtime.character.preview ?? ''} onChange={e => { runtime.character.preview = (e.target.value || null) as CharacterAnimation | null; refresh(value => value + 1) }}><option value="">Seguir movimento real</option>{CHARACTER_ANIMATIONS.map(name => <option key={name} value={name}>{name}</option>)}</select></label>
+    </section>
     <section><h3>ESTADO DO MUNDO</h3><div className="debug-grid">
       <span>Setor</span><b>{sector?.id ?? 'Demonstração'}</b>
       <span>Posição X / Y / Z</span><b>{position.x.toFixed(1)} / {position.y.toFixed(1)} / {position.z.toFixed(1)}</b>
       <span>Altitude</span><b>{position.y.toFixed(1)} m</b>
       <span>Voo</span><b className={runtime.debug.fly ? 'debug-active' : ''}>{runtime.debug.fly ? 'ATIVO' : 'desativado'}</b>
       <span>Velocidade</span><b>{runtime.debug.speed}× · {5 * runtime.debug.speed} m/s {runtime.input.sprint && runtime.debug.fly ? '(Shift 2×)' : ''}</b>
-    </div></section>
+    </div><button onClick={exportGraphicState}>Exportar estado gráfico JSON</button></section>
     <section><h3>Território e teleporte</h3>
+    {sector?.id === 'litoral-conectado' && <><div className="debug-actions"><label>Modo do piloto <select value={pilotMode} onChange={event => setPilotMode(event.target.value as 'surface' | 'aerial')}><option value="surface">Nível da rua</option><option value="aerial">Aéreo</option></select></label><label>Altura aérea AGL <input type="number" min="5" max="500" step="1" value={pilotHeight} disabled={pilotMode !== 'aerial'} onChange={event => setPilotHeight(Number(event.target.value))} /></label></div><div className="debug-actions">{URBAN_PILOTS.map(pilot => <button key={pilot.id} disabled={runtime.vehicle.driving} onClick={() => {
+      try {
+        const target = destinationFor(sector, pilot.x, pilot.z, pilotMode === 'surface' ? 'surface' : 'custom', pilotMode === 'surface' ? 1.05 : pilotHeight, position)
+        beginTeleport(runtime.teleport, target, performance.now(), { origin: runtime.streaming.region, destination: pilot.region, sector: sector.id })
+        runtime.camera.yaw = pilot.yaw; runtime.camera.pitch = pilotMode === 'surface' ? -.08 : -.3
+      } catch (error) { runtime.teleport.status = 'failed'; runtime.teleport.message = String(error) }
+    }}>{pilot.label} · {pilotMode === 'surface' ? 'rua' : `${pilotHeight} m AGL`}</button>)}</div></>}
     {runtime.streaming.active && <p>Região {runtime.streaming.region} · célula {runtime.streaming.cell}<br/>
       DEM físicos {runtime.terrainReady.size} · geometria reservada {runtime.resources.used.geometries}/{runtime.resources.limits.geometries} · texturas {runtime.resources.used.textures}/{runtime.resources.limits.textures} · colisores {runtime.resources.used.colliders}/{runtime.resources.limits.colliders}<br/>Recursos carregados {runtime.streaming.loaded} · preparação {runtime.streaming.preparing} · descarregados {runtime.streaming.unloaded} · falhas {runtime.streaming.failed}<br/>
       Requisições {runtime.streaming.requests} · heap estimado {(runtime.streaming.estimatedBytes/1048576).toFixed(1)} MiB · seleção/preparação CPU {runtime.streaming.preparationMs.toFixed(2)} ms</p>}<label><input type="checkbox" checked={runtime.raster.enabled} onChange={e=>{runtime.raster.enabled=e.target.checked}}/>Representação rasterizada</label>
@@ -47,6 +85,18 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
       catch(e){runtime.teleport.message=(e as Error).message;runtime.teleport.status='failed'}
     }}>Retornar ao ponto anterior</button></section>
     <section><h3>HLOD · EDIFICAÇÕES</h3>
+      <label>Representação das edificações <select aria-label="Representação das edificações" value={runtime.hlod.options.mode} onChange={e => { runtime.hlod.options.mode = e.target.value as typeof runtime.hlod.options.mode; refresh(v => v + 1) }}><option value="original">Original</option><option value="incremental">Incremental: estrutura e detalhes</option><option value="structure">Somente estrutura</option></select></label>
+      <label>Fonte piloto das edificações <select aria-label="Fonte piloto das edificações" value={runtime.hlod.options.dataMode} onChange={e => {
+        runtime.hlod.options.dataMode = e.target.value as typeof runtime.hlod.options.dataMode
+        try { sessionStorage.setItem('buildingDataMode', runtime.hlod.options.dataMode) } catch { /* Optional diagnostic preference. */ }
+        refresh(v => v + 1)
+      }}><option value="json">JSON atual</option><option value="binary">VCBS1 no worker</option><option value="mesh">Malha offline piloto</option></select></label>
+      <p>Páginas piloto 1_1–1_4 e 6_41; a fonte escolhida vale nas próximas páginas carregadas. Reinicie a partida para comparação A/B.</p>
+      {runtime.streaming.pilot && <p>Piloto {runtime.streaming.pilot.source} · {(runtime.streaming.pilot.bytes / 1024).toFixed(1)} KiB · leitura {runtime.streaming.pilot.readMs.toFixed(1)} ms · descompressão {runtime.streaming.pilot.inflateMs.toFixed(1)} ms · validação/decode {runtime.streaming.pilot.decodeMs.toFixed(1)} ms · total {runtime.streaming.pilot.totalMs.toFixed(1)} ms{runtime.streaming.pilot.fallback ? ` · fallback: ${runtime.streaming.pilot.fallback}` : ''}</p>}
+      {runtime.streaming.pilotTotals && <p>Piloto acumulado: {runtime.streaming.pilotTotals.pages} páginas · {runtime.streaming.pilotTotals.meshGroups} grupos de malha · {(runtime.streaming.pilotTotals.bytes / 1024).toFixed(1)} KiB recebidos · {(runtime.streaming.pilotTotals.transferBytes / 1024).toFixed(1)} KiB em buffers transferíveis · leitura {runtime.streaming.pilotTotals.readMs.toFixed(1)} ms · inflate {runtime.streaming.pilotTotals.inflateMs.toFixed(1)} ms · decode {runtime.streaming.pilotTotals.decodeMs.toFixed(1)} ms · {runtime.streaming.pilotTotals.fallbacks} fallback(s)</p>}
+      <p>Integrações de grupos com buffers offline nesta sessão: {runtime.streaming.pilotMeshIntegrations ?? 0}</p>
+      <label>Cadência de publicação (experimento) <select aria-label="Cadência de publicação" value={runtime.debug.publicationIntervalSeconds} onChange={e => { runtime.debug.publicationIntervalSeconds = Number(e.target.value); refresh(v => v + 1) }}><option value={0.25}>0,25 s</option><option value={0.5}>0,5 s</option><option value={1}>1 s padrão</option><option value={2}>2 s</option></select></label>
+      {runtime.streaming.publication && <p>Publicações {runtime.streaming.publication.count} · composição {runtime.streaming.publication.composeMs.toFixed(1)} ms · render→layout {runtime.streaming.publication.commits} / {runtime.streaming.publication.commitMs.toFixed(1)} ms acumulados · máximo {runtime.streaming.publication.maxCommitMs.toFixed(1)} ms</p>}
       <div className="debug-layer-grid">{([
         ['legacy', 'Comparar representação anterior'], ['relevance', 'Seleção por relevância'],
         ['screenSize', 'Seleção por tamanho aparente'], ['regions', 'Colorir regiões LOD'], ['landmarks', 'Destacar landmarks'],
@@ -67,6 +117,10 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
         <span>Landmarks / proxies / grupos</span><b>{runtime.hlod.stats.landmarks} / {runtime.hlod.stats.proxies} / {runtime.hlod.stats.groups}</b>
         <span>Atualização HLOD</span><b>{runtime.hlod.stats.updateMs.toFixed(2)} ms CPU</b>
         <span>Construção HLOD acumulada</span><b>{runtime.hlod.stats.buildMs.toFixed(2)} ms CPU</b>
+        <span>Estrutura / detalhes construídos</span><b>{runtime.hlod.stats.structureBuilds} / {runtime.hlod.stats.detailBuilds}</b>
+        <span>Acertos de cache estrutura / detalhes</span><b>{runtime.hlod.stats.structureHits} / {runtime.hlod.stats.detailHits}</b>
+        <span>Descartes estrutura / detalhes</span><b>{runtime.hlod.stats.structureDisposals} / {runtime.hlod.stats.detailDisposals}</b>
+        <span>Integração de matrizes acumulada</span><b>{runtime.hlod.stats.matrixMs.toFixed(2)} ms CPU</b>
         <span>Transições acumuladas</span><b>{runtime.hlod.stats.transitions}</b>
       </div>
       <p>Edificações são feições individuais; proxies são agregados. Malhas instanciadas compartilham draw calls. Contagens são elegíveis, antes do descarte nativo Three.js.</p>
@@ -92,21 +146,27 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
       <p>Contornos físicos são calculados apenas com esta visualização ativa. O diagnóstico lança um raio de 5 m à frente e inclui bloqueios de streaming.</p>
     </section>
     <section><h3>CAPTURA A/B · 3 REPETIÇÕES</h3>
-      <button disabled={benchmarkActive} onClick={onStartBenchmark}>{benchmarkActive ? benchmarkStatus : 'Iniciar benchmark · 5 s + 10 s × 3'}</button>
+      <label>Cenário de movimento <select value={movementScenario} disabled={benchmarkActive} onChange={event => onMovementScenario(event.target.value as MovementScenario)}>{Object.entries(MOVEMENT_SCENARIOS).map(([key, value]) => <option key={key} value={key}>{value.label} · {value.seconds} s</option>)}</select></label>
+      <div className="debug-actions"><button disabled={benchmarkActive} onClick={onStartMovementBenchmark}>Iniciar percurso automatizado</button><button disabled={!benchmarkActive} onClick={onStopBenchmark}>Interromper</button></div>
+      <p>O cenário aplica os controles reais. Posicione o personagem no corredor desejado; entre no carro para condução ou no helicóptero e estabeleça a altitude para voo. O percurso segue a direção atual.</p>
+      <button disabled={benchmarkActive} onClick={onStartBenchmark}>{benchmarkActive ? benchmarkStatus : 'Iniciar benchmark · 5 s + 30 s × 3'}</button>
       {benchmarkStatus && !benchmarkActive && <p>{benchmarkStatus}</p>}
-      {benchmarkSummary?.sufficientSamples && <div className="debug-grid">
+      {benchmarkSummary && <div className="debug-grid">
         <span>Mapa</span><b>{sector?.id ?? 'Demonstração'}</b>
-        <span>FPS médio · faixa entre repetições</span><b>{benchmarkSummary.fpsMean.toFixed(1)} · {benchmarkSummary.fpsRange[0].toFixed(1)}–{benchmarkSummary.fpsRange[1].toFixed(1)}</b>
-        <span>Frametime médio / P95</span><b>{benchmarkSummary.frameTimeMean.toFixed(1)} / {benchmarkSummary.frameTimeP95.toFixed(1)} ms</b>
-        <span>CPU render-submit / GPU médio</span><b>{benchmarkSummary.cpuSubmitMean.toFixed(2)} / {benchmarkSummary.gpuMean === null ? 'indisponível' : `${benchmarkSummary.gpuMean.toFixed(2)} ms`}</b>
-        <span>Draw calls / triângulos</span><b>{benchmarkSummary.drawCalls.toFixed(1)} / {Math.round(benchmarkSummary.triangles).toLocaleString()}</b>
-        <span>Colliders ativos</span><b>{benchmarkSummary.colliders.toFixed(0)}</b>
-        <span>Amostras / repetição</span><b>{benchmarkSummary.sampleCounts.map((count, index) => `${index + 1}: ${count}/${BENCHMARK_TARGET_SAMPLE_COUNT}`).join(' · ')}</b>
+        <span>Estado</span><b>{benchmarkSummary.valid ? 'válido' : `inválido: ${benchmarkSummary.invalidReason}`}</b>
+        {benchmarkSummary.runs.map((run, index) => <div className="debug-grid" key={index}>
+          <span>Repetição {index + 1} · frames / FPS</span><b>{run.frames} / {run.fps.toFixed(1)}</b>
+          <span>Frame médio / P95 / P99</span><b>{run.meanMs.toFixed(1)} / {run.p95Ms.toFixed(1)} / {run.p99Ms.toFixed(1)} ms</b>
+          <span>Draw calls / triângulos</span><b>{run.drawCalls?.toFixed(1) ?? '—'} / {run.triangles?.toFixed(0) ?? '—'}</b>
+        </div>)}
       </div>}
-      {benchmarkSummary && !benchmarkSummary.sufficientSamples && <p role="status">Amostragem insuficiente: são necessárias ao menos 15 das {BENCHMARK_TARGET_SAMPLE_COUNT} janelas em cada repetição. Capturadas: {benchmarkSummary.sampleCounts.map((count, index) => `${index + 1}: ${count}`).join(' · ') || 'nenhuma'}. Mantenha o jogo em primeiro plano e repita; os valores desta captura foram ocultados.</p>}
-      <p>Fique parado e não altere camada, câmera, DPR ou sombras durante a captura. Cada repetição aquece 5 s e coleta por 10 s.</p>
+      {benchmarkSummary && <button onClick={onExportBenchmark}>Exportar JSON com timestamps</button>}
+      <p>Três repetições: 5 s de aquecimento e 30 s de medição. Aba visível, mesmo percurso, câmera e preset.</p>
     </section>
     <section><h3>DIAGNÓSTICO DE CAMADAS</h3>
+      <label><input type="checkbox" checked={runtime.debug.streamingFrozen} onChange={event => { runtime.debug.streamingFrozen = event.target.checked; refresh(value => value + 1) }} />Congelar streaming na região carregada (teste)</label>
+      <label><input type="checkbox" checked={diagnosticLayers.roadsDetailed} onChange={event => onDiagnosticLayer('roadsDetailed', event.target.checked)} />Infraestrutura viária detalhada (comparar A/B)</label>
+      <div className="debug-layer-grid">{([['roadTextures', 'Texturas viárias'], ['roadSidewalks', 'Calçadas'], ['roadCurbs', 'Meios-fios'], ['roadMarkings', 'Sinalização horizontal'], ['roadJunctions', 'Superfícies de cruzamento']] as const).map(([key, label]) => <label key={key}><input type="checkbox" checked={diagnosticLayers[key]} onChange={event => onDiagnosticLayer(key, event.target.checked)} />{label}</label>)}</div>
       <div className="debug-actions"><button onClick={() => onAllVisualLayers(false)}>Todas as camadas visuais desligadas</button><button onClick={() => onAllVisualLayers(true)}>Restaurar camadas visuais</button></div>
       <div className="debug-layer-grid">
         {([['buildings', 'Edifícios'], ['roads', 'Vias'], ['vegetation', 'Vegetação'], ['terrain', 'Terreno visual'], ['water', 'Água'], ['greenAreas', 'Cobertura territorial'], ['pois', 'POIs'], ['shadows', 'Sombras']] as const).map(([key, label]) => <label key={key}><input type="checkbox" checked={diagnosticLayers[key]} onChange={(event) => onDiagnosticLayer(key, event.target.checked)} />{label}</label>)}
@@ -119,11 +179,20 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
         <label><input type="checkbox" checked={!diagnosticPhysics.simulationPaused} onChange={(event) => onDiagnosticPhysics('simulationPaused', !event.target.checked)} />Simulação Rapier ativa</label>
       </div>
       <p>Use parado e em área segura; desativar o DEM pode acionar o retorno de segurança do personagem. As opções voltam ao padrão ao fechar o F3 ou sair da partida.</p>
-      <label>Pixel ratio de diagnóstico <select aria-label="Pixel ratio de diagnóstico" value={diagnosticDpr ?? 'preset'} onChange={(event) => onDiagnosticDpr(event.target.value === 'preset' ? null : Number(event.target.value))}><option value="preset">Preset atual</option><option value="1">DPR 1</option><option value="1.25">DPR 1,25</option><option value="1.5">DPR 1,5</option></select></label>
+      <label>Pixel ratio de diagnóstico <select aria-label="Pixel ratio de diagnóstico" value={diagnosticDpr ?? 'preset'} onChange={(event) => onDiagnosticDpr(event.target.value === 'preset' ? null : Number(event.target.value))}><option value="preset">Preset atual</option><option value="0.5">DPR 0,5 (isolamento GPU)</option><option value="1">DPR 1</option><option value="1.25">DPR 1,25</option><option value="1.5">DPR 1,5</option></select></label>
       <label>Resolução do shadow map <select aria-label="Resolução do shadow map" value={diagnosticShadowSize ?? 'preset'} onChange={(event) => onDiagnosticShadowSize(event.target.value === 'preset' ? null : Number(event.target.value) as 1024 | 2048)}><option value="preset">Preset atual</option><option value="1024">1.024</option><option value="2048">2.048</option></select></label>
       <p>Compare uma opção por vez. Mantenha jogador/câmera parados; ocultar camada mantém seus colliders ativos.</p>
     </section>
     {renderDiagnostics && <section><h3>RENDERIZAÇÃO · janela de 0,5 s</h3><div className="debug-grid">
+      <span>FPS instantâneo / frame instantâneo</span><b>{renderDiagnostics.instantFps.toFixed(0)} / {renderDiagnostics.instantFrameMs.toFixed(1)} ms</b>
+      <span>Frame P50 / P95 / P99 (30 s)</span><b>{renderDiagnostics.frameHistory.p50Ms.toFixed(1)} / {renderDiagnostics.frameHistory.p95Ms.toFixed(1)} / {renderDiagnostics.frameHistory.p99Ms.toFixed(1)} ms</b>
+      <span>FPS 1% low / 0,1% low</span><b>{renderDiagnostics.frameHistory.low1Fps.toFixed(1)} / {renderDiagnostics.frameHistory.low01Fps.toFixed(1)}</b>
+      <span>Frames &gt;33 / &gt;50 / &gt;100 / &gt;250 ms</span><b>{renderDiagnostics.frameHistory.over33Ms} / {renderDiagnostics.frameHistory.over50Ms} / {renderDiagnostics.frameHistory.over100Ms} / {renderDiagnostics.frameHistory.over250Ms}</b>
+      <span>Maior intervalo (30 s)</span><b>{renderDiagnostics.frameHistory.maxMs.toFixed(1)} ms</b>
+      <span>Velocidade / altitude / heap JS</span><b>{renderDiagnostics.playerSpeedKmh.toFixed(0)} km/h / {renderDiagnostics.playerAltitude.toFixed(0)} m / {renderDiagnostics.heapMiB?.toFixed(1) ?? '—'} MiB</b>
+      <span>Workers · pendentes / concluídos / CPU / buffers</span><b>{renderDiagnostics.workers.pending} / {renderDiagnostics.workers.completed} / {renderDiagnostics.workers.cpuMs.toFixed(0)} ms / {(renderDiagnostics.workers.transferredBytes/1048576).toFixed(1)} MiB</b>
+      <span>Workers · criados / encerrados / cancelados / descartados</span><b>{renderDiagnostics.workers.created} / {renderDiagnostics.workers.terminated} / {renderDiagnostics.workers.cancelled} / {renderDiagnostics.workers.discarded}</b>
+      <span>Workers · espera média / postMessage total</span><b>{(renderDiagnostics.workers.queueWaitMs / Math.max(1, renderDiagnostics.workers.queueStarts)).toFixed(1)} / {renderDiagnostics.workers.postMessageMs.toFixed(1)} ms</b>
       <span>FPS méd / mín</span><b>{renderDiagnostics.fpsAverage.toFixed(0)} / {renderDiagnostics.fpsMinimum.toFixed(0)}</b>
       <span>Frame médio / P95 / máx</span><b>{renderDiagnostics.frameTimeMs.toFixed(1)} / {renderDiagnostics.frameTimeP95Ms.toFixed(1)} / {renderDiagnostics.frameTimeMaxMs.toFixed(1)} ms</b>
       <span>Draw calls / frame</span><b>{renderDiagnostics.drawCallsPerFrame.toFixed(1)} <small>({renderDiagnostics.drawCalls} na janela)</small></b>
@@ -153,6 +222,11 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
       <span>Células com colisão</span><b>{renderDiagnostics.collisionCells}</b>
       <span>Visibilidade / far plane</span><b>{renderDiagnostics.configuredDistance} / {renderDiagnostics.maxCameraDistance} m</b>
       <span>Dimensão da célula</span><b>{renderDiagnostics.cellSizeMeters} m</b>
-    </div></section>}
+    </div><svg viewBox="0 0 240 70" width="100%" height="70" role="img" aria-label="Histórico dos últimos 240 tempos de frame; linha amarela: 33 ms, vermelha: 100 ms" preserveAspectRatio="none" style={{ background: '#151b24' }}>
+      <line x1="0" x2="240" y1="59" y2="59" stroke="#e6bf62" strokeWidth="1" /><line x1="0" x2="240" y1="36" y2="36" stroke="#e67870" strokeWidth="1" />
+      <polyline fill="none" stroke="#7bd5cb" strokeWidth="1.5" points={renderDiagnostics.frameHistory.samples.map((ms, index, all) => `${all.length < 2 ? 0 : index * 239 / (all.length - 1)},${Math.max(0, 70 - Math.min(ms, 160) * .34)}`).join(' ')} />
+    </svg>
+    {renderDiagnostics.frameHistory.spike && <p>Último pico: {renderDiagnostics.frameHistory.spike.ms.toFixed(0)} ms · {renderDiagnostics.frameHistory.spike.event ?? 'evento interno não identificado'} {renderDiagnostics.frameHistory.spike.cell ?? ''} {renderDiagnostics.frameHistory.spike.eventMs?.toFixed(1) ?? ''} ms</p>}
+    </section>}
   </aside>
 }

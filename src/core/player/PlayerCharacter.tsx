@@ -10,6 +10,9 @@ export interface PlayerMotion {
   verticalSpeed: number
   grounded: boolean
   landingRemaining: number
+  sprintRequested?: boolean
+  acceleration?: number
+  turnRate?: number
 }
 
 function createCharacterAssets() {

@@ -80,9 +80,11 @@ function segmentCellCuts(a: Point, b: Point, size: number) {
 export function splitRoadsIntoCells(roads: MapRoad[], size = WORLD_CELL_SIZE_METERS): Array<{ road: MapRoad; x: number; z: number }> {
   const result: Array<{ road: MapRoad; x: number; z: number }> = []
   for (const road of roads) {
-    const fragments = new Map<string, { x: number; z: number; lines: Point[][] }>()
+    const fragments = new Map<string, { x: number; z: number; lines: Array<{ points: Point[]; station: number }> }>()
+    let sourceStation = road.stationOffsetMeters ?? 0
     for (let i = 1; i < road.centerline.length; i++) {
       const a = road.centerline[i - 1], b = road.centerline[i]
+      const segmentLength = Math.hypot(b[0] - a[0], b[1] - a[1])
       const cuts = segmentCellCuts(a, b, size)
       for (let cut = 1; cut < cuts.length; cut++) {
         const t0 = cuts[cut - 1], t1 = cuts[cut]
@@ -93,14 +95,15 @@ export function splitRoadsIntoCells(roads: MapRoad[], size = WORLD_CELL_SIZE_MET
         let fragment = fragments.get(key)
         if (!fragment) { fragment = { x, z, lines: [] }; fragments.set(key, fragment) }
         let line = fragment.lines[fragment.lines.length - 1]
-        const tail = line?.[line.length - 1]
+        const tail = line?.points[line.points.length - 1]
         if (!tail || Math.hypot(tail[0] - start[0], tail[1] - start[1]) > 1e-6) {
-          line = [start, end]; fragment.lines.push(line)
-        } else line.push(end)
+          line = { points: [start, end], station: sourceStation + segmentLength * t0 }; fragment.lines.push(line)
+        } else line.points.push(end)
       }
+      sourceStation += segmentLength
     }
-    for (const fragment of fragments.values()) fragment.lines.forEach((centerline, index) => result.push({
-      road: { ...road, id: `${road.id}@${fragment.x}:${fragment.z}:${index}`, centerline }, x: fragment.x, z: fragment.z,
+    for (const fragment of fragments.values()) fragment.lines.forEach((line, index) => result.push({
+      road: { ...road, id: `${road.id}@${fragment.x}:${fragment.z}:${index}`, centerline: line.points, stationOffsetMeters: line.station }, x: fragment.x, z: fragment.z,
     }))
   }
   return result
@@ -190,6 +193,6 @@ export function resolveTerrainStride(distance: number, profile: RenderProfile): 
 }
 
 /** Player-centered activation deliberately has no camera, frustum or visual LOD input. */
-export function shouldCellCollide(player: { x: number; z: number }, cell: WorldCell, wasActive = false): boolean {
-  return distanceToCell(player.x, player.z, cell) <= (wasActive ? 1030 : 950)
+export function shouldCellCollide(player: { x: number; z: number }, cell: WorldCell, wasActive = false, radius = 950): boolean {
+  return distanceToCell(player.x, player.z, cell) <= radius + (wasActive ? 80 : 0)
 }

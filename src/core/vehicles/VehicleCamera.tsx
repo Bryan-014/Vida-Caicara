@@ -3,13 +3,14 @@ import { useRapier } from '@react-three/rapier'
 import { useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import type { GameRuntime } from '../input/runtime'
+import { vehicleDefinition } from './VehicleConfig'
 export function VehicleCamera({runtime}:{runtime:GameRuntime}) {
   const {camera}=useThree(),{world,rapier}=useRapier()
   const previousYaw=useRef<number|null>(null)
   const [target,desired,direction]=useMemo(()=>[new THREE.Vector3(),new THREE.Vector3(),new THREE.Vector3()],[])
   useFrame((_,dt)=>{
     const s=runtime.vehicle
-    if(!s.driving){previousYaw.current=null;return}
+    if(!s.driving||vehicleDefinition(s.modelId).category==='helicopter'){previousYaw.current=null;return}
     if(previousYaw.current!==null)runtime.camera.yaw+=Math.atan2(Math.sin(s.yaw-previousYaw.current),Math.cos(s.yaw-previousYaw.current))
     previousYaw.current=s.yaw
     const p=s.position,yaw=runtime.camera.yaw,pitch=runtime.camera.pitch

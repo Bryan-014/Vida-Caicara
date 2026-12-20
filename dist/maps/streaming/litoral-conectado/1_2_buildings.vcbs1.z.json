@@ -1,0 +1,28 @@
+{
+  "source": "public/maps/streaming/litoral-conectado/1_2_buildings.json",
+  "buildings": 669,
+  "vertices": 3693,
+  "groups100m": 52,
+  "palette": [
+    "#6b91a5",
+    "#7c9a77",
+    "#986f58",
+    "#a84e40",
+    "#aeb4b1",
+    "#b69349",
+    "#bab9b2",
+    "#bd8a38",
+    "#c78767",
+    "#c9b08c",
+    "#e5d6ba",
+    "#f3eee3"
+  ],
+  "sourceBytes": 201419,
+  "binaryBytes": 70356,
+  "compressedBytes": 42008,
+  "metadataBytes": 101150,
+  "metadataCompressedBytes": 11616,
+  "jsonZlibBytes": 46476,
+  "elapsedMs": 49.51,
+  "format": "experimental VCBS1 + zlib + metadata sidecar"
+}

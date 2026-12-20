@@ -53,8 +53,8 @@ export function mapPointer(clientX:number,clientY:number,rect:{left:number;top:n
   return [center[0]+dx*Math.cos(yaw)-dz*Math.sin(yaw),center[1]+dx*Math.sin(yaw)+dz*Math.cos(yaw)]
 }
 
-export function destinationColliderStatus(cells:WorldCell[],target:{x:number;z:number},ready:Set<string>){
- const essential=cells.filter(c=>c.buildings.length>0&&distanceToCell(target.x,target.z,c)<240)
+export function destinationColliderStatus(cells:WorldCell[],target:{x:number;z:number},ready:Set<string>,radius=240){
+ const essential=cells.filter(c=>c.buildings.length>0&&distanceToCell(target.x,target.z,c)<radius)
  return {needed:essential.length,ready:essential.filter(c=>ready.has(c.id)).length}
 }
 export function beginTeleport(state:TeleportState,target:TeleportDestination,now=performance.now(),route?:{origin:string;destination:string;sector:string}) {

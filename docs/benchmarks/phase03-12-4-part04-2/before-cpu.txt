@@ -1,0 +1,5 @@
+Sample: 150 roads, 2670 building footprints, 11 water areas
+{ sidewalks: false, markings: false } 60 552294
+{ sidewalks: false } 70 663264
+{ markings: false } 303 1240902
+{} 264 1351872

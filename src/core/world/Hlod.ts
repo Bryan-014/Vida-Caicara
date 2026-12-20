@@ -1,4 +1,4 @@
-import type { MapBuilding } from './MapData'
+import { buildingDisplayColor, type MapBuilding } from './MapData'
 import type { GraphicsQuality } from '../../shared/types/game'
 
 export type Relevance = 0 | 1 | 2 | 3
@@ -13,8 +13,10 @@ export interface WorldOverride {
   geographicImportance?: number
   landscapeImportance?: number
 }
-export interface HlodOptions { legacy: boolean; relevance: boolean; screenSize: boolean; regions: boolean; landmarks: boolean }
-export const DEFAULT_HLOD_OPTIONS: HlodOptions = { legacy: false, relevance: true, screenSize: true, regions: false, landmarks: false }
+export type BuildingRenderMode = 'original' | 'incremental' | 'structure'
+export type BuildingDataMode = 'json' | 'binary' | 'mesh'
+export interface HlodOptions { legacy: boolean; mode: BuildingRenderMode; dataMode: BuildingDataMode; relevance: boolean; screenSize: boolean; regions: boolean; landmarks: boolean }
+export const DEFAULT_HLOD_OPTIONS: HlodOptions = { legacy: false, mode: 'incremental', dataMode: 'json', relevance: true, screenSize: true, regions: false, landmarks: false }
 export const HLOD_RULES = {
   leafSize: 100, parentSize: 800, hysteresis: 0.12, updateSeconds: 0.2,
   relevantArea: 400, highArea: 1800, landmarkArea: 6000,
@@ -56,6 +58,22 @@ export function prepareBuilding(building: MapBuilding, override?: WorldOverride)
 export interface UrbanGroup {
   id: string; parentId: string; buildings: PreparedBuilding[]
   minX: number; maxX: number; minY: number; maxY: number; minZ: number; maxZ: number
+}
+/** A content key survives page eviction/reload and changes with the structural source. */
+export function buildingStructureKey(group: UrbanGroup): string {
+  return `structure:${group.id}:${JSON.stringify(group.buildings.map(({ building: b }) =>
+    [b.id, b.height, b.elevation, b.buildingType, b.roofShape, b.footprint, b.holes]))}`
+}
+export function buildingBaseColor(building: MapBuilding): string {
+  return buildingDisplayColor(building.buildingType, building.id)
+}
+export function dominantBuildingColor(buildings: PreparedBuilding[]): string {
+  const counts = new Map<string, number>()
+  for (const { building } of buildings) {
+    const color = buildingBaseColor(building)
+    counts.set(color, (counts.get(color) ?? 0) + 1)
+  }
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0] ?? '#c9b89d'
 }
 /** Two-level hierarchy. Leaves retain stable feature IDs; parents match the existing cells. */
 export function buildUrbanHierarchy(buildings: MapBuilding[], overrides: WorldOverride[] = []): Map<string, UrbanGroup[]> {
@@ -104,7 +122,9 @@ export function selectBuilding(p: PreparedBuilding, camera: { x: number; y: numb
 export interface HlodStats {
   total: number; candidates: number; lods: number[]; distance: number; frustum: number; relevance: number; screen: number
   landmarks: number; proxies: number; groups: number; updateMs: number; transitions: number; buildMs: number
+  structureBuilds: number; detailBuilds: number; structureHits: number; detailHits: number; structureDisposals: number; detailDisposals: number; matrixMs: number
 }
 export function emptyHlodStats(total = 0): HlodStats {
-  return { total, candidates: 0, lods: [0, 0, 0, 0, 0], distance: 0, frustum: 0, relevance: 0, screen: 0, landmarks: 0, proxies: 0, groups: 0, updateMs: 0, transitions: 0, buildMs: 0 }
+  return { total, candidates: 0, lods: [0, 0, 0, 0, 0], distance: 0, frustum: 0, relevance: 0, screen: 0, landmarks: 0, proxies: 0, groups: 0, updateMs: 0, transitions: 0, buildMs: 0,
+    structureBuilds: 0, detailBuilds: 0, structureHits: 0, detailHits: 0, structureDisposals: 0, detailDisposals: 0, matrixMs: 0 }
 }

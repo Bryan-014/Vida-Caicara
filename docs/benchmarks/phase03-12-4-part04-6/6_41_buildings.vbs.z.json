@@ -1,0 +1,18 @@
+{
+  "source": "public/maps/streaming/litoral-conectado/6_41_buildings.json",
+  "buildings": 1819,
+  "vertices": 8233,
+  "groups100m": 65,
+  "palette": [
+    "#b9c7b3",
+    "#cbb99e",
+    "#d9a28b",
+    "#d9c9ac",
+    "#e5d9bd"
+  ],
+  "sourceBytes": 523900,
+  "binaryBytes": 176079,
+  "compressedBytes": 96629,
+  "elapsedMs": 100.47,
+  "format": "experimental VCBS1 + zlib; not consumed by runtime"
+}

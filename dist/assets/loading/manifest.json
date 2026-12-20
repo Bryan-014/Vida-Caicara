@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "rotationSeconds": 10,
+  "transitionMs": 600,
+  "images": [
+    { "id": "litoral-helicoptero", "src": "/assets/loading/litoral-helicoptero.webp", "enabled": true, "weight": 1, "position": "center" },
+    { "id": "matinhos-viatura", "src": "/assets/loading/matinhos-viatura.webp", "enabled": true, "weight": 1, "position": "center" },
+    { "id": "ilha-helicoptero", "src": "/assets/loading/ilha-helicoptero.webp", "enabled": true, "weight": 1, "position": "center" },
+    { "id": "morro-teleferico", "src": "/assets/loading/morro-teleferico.webp", "enabled": true, "weight": 1, "position": "center" },
+    { "id": "ponte-guaratuba", "src": "/assets/loading/ponte-guaratuba.webp", "enabled": true, "weight": 1, "position": "center" },
+    { "id": "porto-paranagua", "src": "/assets/loading/porto-paranagua.webp", "enabled": true, "weight": 1, "position": "center" },
+    { "id": "morro-guaratuba", "src": "/assets/loading/morro-guaratuba.webp", "enabled": true, "weight": 1, "position": "center" },
+    { "id": "morro-matinhos", "src": "/assets/loading/morro-matinhos.webp", "enabled": true, "weight": 1, "position": "center" }
+  ]
+}

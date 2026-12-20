@@ -1,0 +1,15 @@
+{
+  "source": "public/maps/streaming/litoral-conectado/1_1_buildings.json",
+  "groups": [
+    "8:-10",
+    "8:-9",
+    "9:-10",
+    "9:-9"
+  ],
+  "buildings": 46,
+  "vertices": 2343,
+  "indices": 2343,
+  "binaryBytes": 70043,
+  "compressedBytes": 13497,
+  "format": "VCBM1 pilot; four 100 m groups"
+}

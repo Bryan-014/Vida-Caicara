@@ -17,6 +17,11 @@ describe('territorial resource streaming', () => {
     const ids=selectStreamResources(small(),{x:1,z:-1},{x:500,z:0},100,{x:1700,z:-1})
     expect(ids).toContain('0');expect(ids).toContain('2')
   })
+  it('prefers the projected travel corridor while retaining nearby collision pages', () => {
+    const ids = selectStreamResources(small(), { x: 1, z: -1 }, { x: 120, z: 0 }, 101, undefined, new Set(), { preparationSeconds: 5 })
+    expect(ids).toContain('0')
+    expect(ids).toContain('1')
+  })
   it('limits concurrent fetches, admissions and memory before requesting',async()=>{
     const cache=new WorldStreamCache(small(),{resources:2,estimatedBytes:800,concurrent:1,preparationsPerTick:1},async()=>payload)
     cache.reconcile(['0','1','2']);expect(cache.stats().requests).toBe(1)

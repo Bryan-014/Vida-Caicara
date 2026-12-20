@@ -93,18 +93,42 @@ function appendTerrainDrapedCell(vertices: number[], cell: MapPoint[], terrain: 
     return
   }
 
+  // Most 2 m road quads lie entirely on one planar DEM triangle. Its height is
+  // affine, so clipping it against the DEM grid cannot change the surface.
+  // Avoid the polygon clipping/allocation path for those common quads.
+  const tile = terrainAt(terrain, cell[0][0], cell[0][1])
+  const sameTile = cell.every(([east, north]) => terrainAt(terrain, east, north) === tile)
+  if (sameTile) {
+    const locations = cell.map(([east, north]) => {
+      const gridX = (east - tile.minEast) / tile.spacingX
+      const gridY = (tile.maxNorth - north) / tile.spacingY
+      return { col: Math.floor(gridX), row: Math.floor(gridY), side: gridX % 1 + gridY % 1 <= 1 ? 0 : 1 }
+    })
+    const first = locations[0]
+    if (first.col >= 0 && first.row >= 0 && first.col < tile.cols - 1 && first.row < tile.rows - 1
+      && locations.every(p => p.col === first.col && p.row === first.row && p.side === first.side)) {
+      add(cell[0]); add(cell[1]); add(cell[3]); add(cell[1]); add(cell[2]); add(cell[3])
+      return
+    }
+  }
+
+  // Height sampling above uses the resident detail DEM. Clip against that
+  // same triangle grid; using the overview grid can leave terrain poking
+  // through road triangles on steep or coastal detail tiles.
+  const clipTerrain = sameTile ? tile : terrain
+
   const minEast = Math.min(...cell.map((point) => point[0])), maxEast = Math.max(...cell.map((point) => point[0]))
   const minNorth = Math.min(...cell.map((point) => point[1])), maxNorth = Math.max(...cell.map((point) => point[1]))
-  if (maxEast < terrain.minEast || minEast > terrain.maxEast || maxNorth < terrain.minNorth || minNorth > terrain.maxNorth) return
-  const colStart = Math.max(0, Math.min(terrain.cols - 2, Math.floor((minEast - terrain.minEast) / terrain.spacingX)))
-  const colEnd = Math.max(0, Math.min(terrain.cols - 2, Math.floor((maxEast - terrain.minEast) / terrain.spacingX)))
-  const rowStart = Math.max(0, Math.min(terrain.rows - 2, Math.floor((terrain.maxNorth - maxNorth) / terrain.spacingY)))
-  const rowEnd = Math.max(0, Math.min(terrain.rows - 2, Math.floor((terrain.maxNorth - minNorth) / terrain.spacingY)))
+  if (maxEast < clipTerrain.minEast || minEast > clipTerrain.maxEast || maxNorth < clipTerrain.minNorth || minNorth > clipTerrain.maxNorth) return
+  const colStart = Math.max(0, Math.min(clipTerrain.cols - 2, Math.floor((minEast - clipTerrain.minEast) / clipTerrain.spacingX)))
+  const colEnd = Math.max(0, Math.min(clipTerrain.cols - 2, Math.floor((maxEast - clipTerrain.minEast) / clipTerrain.spacingX)))
+  const rowStart = Math.max(0, Math.min(clipTerrain.rows - 2, Math.floor((clipTerrain.maxNorth - maxNorth) / clipTerrain.spacingY)))
+  const rowEnd = Math.max(0, Math.min(clipTerrain.rows - 2, Math.floor((clipTerrain.maxNorth - minNorth) / clipTerrain.spacingY)))
   for (let row = rowStart; row <= rowEnd; row++) for (let col = colStart; col <= colEnd; col++) {
-    const west = terrain.minEast + col * terrain.spacingX
-    const east = west + terrain.spacingX
-    const north = terrain.maxNorth - row * terrain.spacingY
-    const south = north - terrain.spacingY
+    const west = clipTerrain.minEast + col * clipTerrain.spacingX
+    const east = west + clipTerrain.spacingX
+    const north = clipTerrain.maxNorth - row * clipTerrain.spacingY
+    const south = north - clipTerrain.spacingY
     const a: MapPoint = [west, north], b: MapPoint = [west, south]
     const c: MapPoint = [east, south], d: MapPoint = [east, north]
     for (const triangle of [[a, b, d], [b, c, d]]) {
@@ -161,7 +185,7 @@ export function createRoadSurfacePositions(
         const t = across / acrossSteps
         const east = left[0] * (1 - t) + right[0] * t
         const north = left[1] * (1 - t) + right[1] * t
-        return [east, sampleTerrainSurfaceElevation(terrain, east, north) + clearance, -north] as [number, number, number]
+        return [east, 0, -north] as [number, number, number]
       })
     })
     for (let across = 0; across < acrossSteps; across++) {

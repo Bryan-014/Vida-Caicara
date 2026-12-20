@@ -159,44 +159,63 @@ export function useTerrainMaterial(id: string, quality: GraphicsQuality, runtime
 }
 
 /** Shared world-scale procedural finishes; no UV changes, geometry changes or per-building material. */
-export type FinishKind = 'wall' | 'roof' | 'road' | 'concrete' | 'brick' | 'metal' | 'flat' | 'glass' | 'commercial' | 'industrial'
-export const FINISH_ROUGHNESS: Record<FinishKind,number> = {wall:.95,roof:.8,road:1,concrete:1,brick:.96,metal:.48,flat:.94,glass:.34,commercial:.82,industrial:.9}
+export type FinishKind = 'wall' | 'roof' | 'road' | 'roadHex' | 'roadPavers' | 'roadConcrete' | 'roadEarth' | 'concrete' | 'brick' | 'metal' | 'flat' | 'glass' | 'commercial' | 'industrial'
+export const FINISH_ROUGHNESS: Record<FinishKind,number> = {wall:.95,roof:.8,road:1,roadHex:1,roadPavers:1,roadConcrete:1,roadEarth:1,concrete:1,brick:.96,metal:.48,flat:.94,glass:.34,commercial:.82,industrial:.9}
 export function wallFinish(color:string):FinishKind {
-  if (['#aaa99c','#b9b5a5'].includes(color)) return 'industrial'
-  if (['#d7c6a9','#c99a7f','#b8c1b2'].includes(color)) return 'commercial'
-  if (['#d1c6aa','#b6c2b4','#d8b99c'].includes(color)) return 'concrete'
-  return color === '#d9a28b' ? 'brick' : 'wall'
+  if (['#c7c8c2','#9fa9a8','#b59e82','#a87363','#7f8e8d'].includes(color)) return 'industrial'
+  if (['#ece7db','#d7c6aa','#aeb4b1','#c0755b','#b69349','#6f91a2','#8c927b'].includes(color)) return 'commercial'
+  if (['#eee9dc','#d9cfb5','#b9b9b0','#cb9c6c','#829a90'].includes(color)) return 'concrete'
+  return ['#c78767','#a84e40'].includes(color) ? 'brick' : 'wall'
 }
-export const roofFinish = (color:string):FinishKind => color === '#777b75' ? 'metal' : 'roof'
+export const roofFinish = (color:string):FinishKind => ['#6b7472','#797d78','#8b8275'].includes(color) ? 'metal' : 'roof'
 const finishes = new Map<string, { material: THREE.MeshStandardMaterial; users: number }>()
-export function FinishMaterial({ color, kind = 'wall' }: { color: string; kind?: FinishKind }) {
+export function FinishMaterial({ color, kind = 'wall', untextured = false }: { color: string; kind?: FinishKind; untextured?: boolean }) {
   const [material, setMaterial] = useState<THREE.MeshStandardMaterial>()
   useEffect(() => {
-    const key = `${kind}:${color}`
+    const key = `${kind}:${color}:${untextured}`
     let entry = finishes.get(key)
     if (!entry) {
       const next = new THREE.MeshStandardMaterial({ color, roughness: FINISH_ROUGHNESS[kind], metalness: kind === 'metal' ? .35 : kind === 'glass' ? .05 : 0, flatShading: true, side: THREE.DoubleSide })
-      const textureKind: ArtTexture = kind === 'roof' ? 'ceramic' : kind === 'metal' || kind === 'industrial' ? 'metal' : kind === 'road' ? (color === '#b18a5f' || color === '#a88f68' || color === '#c3ad80' ? 'dirt' : color === '#a29b87' || color === '#85847d' ? 'sidewalk' : 'asphalt') : kind === 'brick' ? 'brick' : kind === 'concrete' || kind === 'flat' ? 'concrete' : 'plaster'
-      const releaseTexture = acquireArtTexture(textureKind, texture => { next.map = texture; next.needsUpdate = true })
+      const textureKind: ArtTexture = kind === 'roof' ? 'ceramic' : kind === 'metal' || kind === 'industrial' ? 'metal' : kind === 'roadEarth' ? 'dirt' : ['roadHex','roadPavers','roadConcrete'].includes(kind) ? 'sidewalk' : kind === 'road' ? 'asphalt' : kind === 'brick' ? 'brick' : kind === 'concrete' || kind === 'flat' ? 'concrete' : 'plaster'
+      const releaseTexture = untextured ? () => {} : acquireArtTexture(textureKind, texture => { next.map = texture; next.needsUpdate = true })
       next.userData.releaseTexture = releaseTexture
       next.onBeforeCompile = shader => {
         shader.vertexShader = 'varying vec3 vFinish; varying vec3 vFinishNormal;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvFinish=(modelMatrix*vec4(position,1.0)).xyz; vFinishNormal=normalize(mat3(modelMatrix)*normal);')
         // Three broad, incommensurate frequencies avoid the visible grid produced by
         // multiplying two high-frequency sine waves in world space.
-        const pattern = kind === 'glass' || kind === 'flat' ? '0.0'
+        const pattern = untextured || kind === 'glass' || kind === 'flat' ? '0.0'
           : kind === 'road' ? 'sin(vFinish.x*.73+vFinish.z*.41)*.35+sin(vFinish.x*2.3-vFinish.z*1.7)*.12'
           : kind === 'roof' ? 'sin(vFinish.x*2.1+vFinish.z*.37)*.35+sin(vFinish.z*4.4)*.12'
           : kind === 'metal' || kind === 'industrial' ? 'sin(vFinish.x*2.8+vFinish.z*.31)*.28'
           : kind === 'brick' ? 'sin(vFinish.y*2.7+vFinish.x*.43)*.28'
           : 'sin(vFinish.x*.61+vFinish.y*.29+vFinish.z*.47)*.28+sin(vFinish.x*1.7-vFinish.z*.53)*.1'
-        shader.fragmentShader = 'varying vec3 vFinish; varying vec3 vFinishNormal;\n' + shader.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP\nvec3 n=abs(normalize(vFinishNormal));vec2 metricUv=n.y>max(n.x,n.z)?vFinish.xz/2.0:n.x>n.z?vFinish.zy/2.0:vFinish.xy/2.0;diffuseColor*=texture2D(map,metricUv);\n#endif`).replace('#include <color_fragment>', `#include <color_fragment>\nfloat fade=1.0-smoothstep(25.0,100.0,distance(vFinish,cameraPosition));diffuseColor.rgb*=1.0+(${pattern})*.10*fade;`)
+        const pavement = kind === 'roadHex' ? `
+          vec2 h=vFinish.xz/.34;
+          vec2 r=vec2(1.0,1.73205);
+          vec2 a=mod(h,r)-r*.5;
+          vec2 b=mod(h-r*.5,r)-r*.5;
+          vec2 q=dot(a,a)<dot(b,b)?a:b;
+          float edge=max(abs(q.x)*.866025+abs(q.y)*.5,abs(q.y));
+          float grout=smoothstep(.43,.48,edge);
+          float tint=fract(sin(dot(floor(h/r),vec2(127.1,311.7)))*43758.5453);
+          diffuseColor.rgb*=mix(.90,1.06,tint)*(1.0-grout*.30);` : kind === 'roadPavers' ? `
+          vec2 tile=fract(vFinish.xz/vec2(.42,.24));
+          float joint=max(step(.94,tile.x),step(.93,tile.y));
+          diffuseColor.rgb*=1.0-joint*.23;` : kind === 'roadConcrete' ? `
+          vec2 tile=fract(vFinish.xz/2.0);
+          float joint=max(step(.985,tile.x),step(.985,tile.y));
+          diffuseColor.rgb*=1.0-joint*.12;` : ''
+        const mapSample = kind.startsWith('road')
+          ? 'diffuseColor.rgb*=.84+texture2D(map,metricUv).r*.38;'
+          : 'vec3 texel=texture2D(map,metricUv).rgb;float luminance=dot(texel,vec3(.2126,.7152,.0722));diffuseColor.rgb*=.92+luminance*.16;'
+        shader.fragmentShader = 'varying vec3 vFinish; varying vec3 vFinishNormal;\n' + shader.fragmentShader.replace('#include <map_fragment>', `#ifdef USE_MAP\nvec3 n=abs(normalize(vFinishNormal));vec2 metricUv=n.y>max(n.x,n.z)?vFinish.xz/2.0:n.x>n.z?vFinish.zy/2.0:vFinish.xy/2.0;${mapSample}\n#endif`).replace('#include <color_fragment>', `#include <color_fragment>\nfloat fade=1.0-smoothstep(25.0,100.0,distance(vFinish,cameraPosition));diffuseColor.rgb*=1.0+(${pattern})*.10*fade;${pavement}`)
       }
-      next.customProgramCacheKey = () => `finish-v2-${kind}`
+      next.customProgramCacheKey = () => `finish-v2-${kind}-${untextured}`
       entry = { material: next, users: 0 }; finishes.set(key, entry)
     }
     entry.users++; setMaterial(entry.material)
     const own = entry
     return () => { own.users--; queueMicrotask(() => { if (!own.users && finishes.get(key) === own) { own.material.userData.releaseTexture?.(); own.material.dispose(); finishes.delete(key) } }) }
-  }, [color, kind])
+  }, [color, kind, untextured])
   return material ? <primitive object={material} attach="material" dispose={null} /> : <meshStandardMaterial color={color} roughness={1} />
 }

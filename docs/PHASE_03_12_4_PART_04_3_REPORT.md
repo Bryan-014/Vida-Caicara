@@ -1,0 +1,13 @@
+# Parte 01.4.3 — streaming e tela de carregamento
+
+Data: 17/12/2026. Estado: implementação de interface concluída; validação ampla de desempenho e ruído branco pendente.
+
+A tela de carregamento usa a arte enviada pelo desenvolvedor em `public/assets/loading/litoral-helicoptero.webp`. O PNG original não foi alterado. A conversão WebP preservou 1672×941 pixels e reduziu 2,67 MB para 103 KB. O manifesto local define imagens habilitadas, peso, posição, rotação e duração da transição. O seletor ponderado evita repetição consecutiva quando há alternativas. A tela usa `cover`, área segura e fallback em degradê; falha no arquivo não bloqueia o mundo. O status e a barra indeterminada não exibem porcentagem inventada. A saída em 600 ms ocorre após `ready`, sem alterar o gate físico implementado no hotfix. A tela de erro mantém suas ações e diagnóstico anteriores.
+
+Para adicionar arte: salve um WebP otimizado em `public/assets/loading/`, registre `id`, `src`, `enabled`, `weight` e `position` em `manifest.json`. Use proporção próxima de 16:9 e resolução suficiente para o alvo, idealmente entre 1600 e 2560 px de largura. Ajuste `rotationSeconds` e `transitionMs` no manifesto. Apenas a imagem atual é carregada; a seguinte é carregada ao alternar. Se não houver imagens válidas, aparece o degradê.
+
+No streaming, a fila de workers agora termina uma tarefa ativa cancelada, liberando CPU para a prioridade atual. O F3 mostra tarefas pendentes, tempo acumulado de CPU dos workers e bytes transferidos. As métricas de integração geométrica e recursos existentes permanecem. A malha viária, colliders em lotes e regras de prontidão do hotfix foram mantidos. Não houve migração adicional de dados geográficos ou mudança da grade de 800 m.
+
+A primeira tentativa de inspeção retornou `browser.user is unavailable`, mas a segunda abriu o preview de produção. A captura de runtime confirmou a imagem em `cover`, marca no canto superior, status no canto inferior e barra indeterminada sem painel central. A renderização foi verificada em viewport 1060×1020; outras proporções seguem pendentes. Os números anteriores são CPU isolada, sem baseline de gameplay comparável. Caminhada, veículos, helicóptero, teleporte, memória prolongada e a causa do ruído branco ainda exigem medição controlada. Não se declara melhora de P95/P99 nem eliminação dos artefatos.
+
+Testes de manifesto cobrem imagem única, várias imagens, pesos, ausência e caminho inválido. A suíte TypeScript passou com 194/194 testes; Python passou 42/42; build de produção aprovado com aviso de chunk grande. A Parte 01.4 permanece em andamento; as Partes 01.5–01.7 e a Parte 02 continuam bloqueadas.

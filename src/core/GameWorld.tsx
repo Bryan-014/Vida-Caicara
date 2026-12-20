@@ -4,7 +4,7 @@ import { RegionalPanorama, PANORAMA_RANGE } from './world/RegionalPanorama'
 import { StreamedGeoWorld } from './world/StreamedGeoWorld'
 import { Canvas } from '@react-three/fiber'
 import { Physics, useRapier } from '@react-three/rapier'
-import { memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { GameRuntime } from './input/runtime'
@@ -19,6 +19,8 @@ import { WorldLighting } from './world/WorldLighting'
 import { createRenderProfile, WORLD_CELL_SIZE_METERS } from './world/SpatialRendering'
 import { DEFAULT_DIAGNOSTIC_LAYERS, DEFAULT_DIAGNOSTIC_PHYSICS, type DiagnosticLayers, type DiagnosticPhysics } from './world/WorldDiagnostics'
 import { consumeFrameTaskMetrics, resetFrameTaskMetrics } from './FrameTaskMetrics'
+import { FrameHistory, type FrameHistorySnapshot } from './world/FrameHistory'
+import { worldWorkerStats } from './world/workers/WorldWorkerPool'
 import type { HlodStats } from './world/Hlod'
 import type { WorldStageListener } from './world/WorldStartup'
 
@@ -41,6 +43,13 @@ export interface RenderDiagnostics {
   rigidBodies: number; enabledRigidBodies: number; colliders: number; enabledColliders: number
   shadowCasters: number; shadowReceivers: number; pixelRatio: number
   playerUpdateMs: number; cameraUpdateMs: number
+  frameHistory: FrameHistorySnapshot; instantFrameMs: number; instantFps: number; playerSpeedKmh: number; playerAltitude: number; heapMiB: number | null
+  workers: ReturnType<typeof worldWorkerStats>
+}
+
+function BenchmarkFrameProbe({ onFrame }: { onFrame?: (timestamp: number) => void }) {
+  useFrame(() => onFrame?.(performance.now()), -100)
+  return null
 }
 
 export function RendererDiagnostics({ enabled, runtime, profile, spatialStats, loadMetrics, onUpdate }: {
@@ -52,6 +61,8 @@ export function RendererDiagnostics({ enabled, runtime, profile, spatialStats, l
   const { world: physicsWorld } = useRapier()
   const collecting = enabled && Boolean(onUpdate)
   const samples = useRef<{ frames: number; seconds: number; frameTimes: number[] }>({ frames: 0, seconds: 0, frameTimes: [] })
+  const history = useRef(new FrameHistory())
+  const lastFrameAt = useRef<number | null>(null)
   const timerExtension = useRef<{ TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null>(null)
   const pendingQuery = useRef<WebGLQuery | null>(null)
   const gpuSamples = useRef<number[]>([])
@@ -63,6 +74,7 @@ export function RendererDiagnostics({ enabled, runtime, profile, spatialStats, l
     gl.info.autoReset = !collecting
     gl.info.reset()
     samples.current = { frames: 0, seconds: 0, frameTimes: [] }
+    history.current.clear(); lastFrameAt.current = null
     gpuSamples.current = []; cpuSubmitSamples.current = []; longTasks.current = { count: 0, totalMs: 0, maxMs: 0 }
     if (!collecting) { gl.info.autoReset = previousAutoReset; return }
     const context = gl.getContext() as WebGL2RenderingContext
@@ -82,6 +94,8 @@ export function RendererDiagnostics({ enabled, runtime, profile, spatialStats, l
       if (started && extension) context.endQuery(extension.TIME_ELAPSED_EXT)
     }) as typeof gl.render
     let observer: PerformanceObserver | undefined
+    const onVisibility = () => { history.current.clear(); lastFrameAt.current = null; samples.current = { frames: 0, seconds: 0, frameTimes: [] } }
+    document.addEventListener('visibilitychange', onVisibility)
     try {
       if (PerformanceObserver.supportedEntryTypes.includes('longtask')) {
         longTaskSupported.current = true
@@ -95,6 +109,7 @@ export function RendererDiagnostics({ enabled, runtime, profile, spatialStats, l
     return () => {
       gl.render = originalRender
       observer?.disconnect()
+      document.removeEventListener('visibilitychange', onVisibility)
       if (pendingQuery.current) context.deleteQuery(pendingQuery.current)
       pendingQuery.current = null; timerExtension.current = null
       gl.info.autoReset = previousAutoReset
@@ -112,7 +127,10 @@ export function RendererDiagnostics({ enabled, runtime, profile, spatialStats, l
       }
       context.deleteQuery(query); pendingQuery.current = null
     }
-    const frameTime = Math.max(0, delta * 1000)
+    const now = performance.now()
+    const frameTime = lastFrameAt.current === null ? Math.max(0, delta * 1000) : now - lastFrameAt.current
+    lastFrameAt.current = now
+    history.current.add(frameTime, now, runtime.streaming.lastEvent)
     samples.current.frames++; samples.current.seconds += delta; samples.current.frameTimes.push(frameTime)
     if (samples.current.seconds < 0.5) return
     const value = samples.current
@@ -163,6 +181,11 @@ export function RendererDiagnostics({ enabled, runtime, profile, spatialStats, l
       rigidBodies, enabledRigidBodies, colliders, enabledColliders, shadowCasters, shadowReceivers, pixelRatio: gl.getPixelRatio(),
       playerUpdateMs: frameTasks['player-controller']?.calls ? frameTasks['player-controller'].totalMs / frameTasks['player-controller'].calls : 0,
       cameraUpdateMs: frameTasks['follow-camera']?.calls ? frameTasks['follow-camera'].totalMs / frameTasks['follow-camera'].calls : 0,
+      frameHistory: history.current.snapshot(), instantFrameMs: frameTime, instantFps: frameTime > 0 ? 1000 / frameTime : 0,
+      playerSpeedKmh: runtime.vehicle.driving ? runtime.vehicle.speed * 3.6 : runtime.input.forward * (runtime.input.sprint ? 18 : 9),
+      playerAltitude: runtime.player.position.y,
+      heapMiB: (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ? (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory!.usedJSHeapSize / 1048576 : null,
+      workers: worldWorkerStats(),
     })
     gl.info.reset()
     gpuSamples.current = []; cpuSubmitSamples.current = []; longTasks.current = { count: 0, totalMs: 0, maxMs: 0 }
@@ -197,17 +220,33 @@ function PhysicsReady({ geographic, onStage }: { geographic: boolean; onStage?: 
   return null
 }
 
-function FirstWorldFrame({ onStage }: { onStage?: WorldStageListener }) {
+function FirstWorldFrame({ onStage, runtime, geographic }: { onStage?: WorldStageListener; runtime: GameRuntime; geographic: boolean }) {
   const frames = useRef(0)
   useFrame(() => {
-    // Wait for the mounted player's/camera's updates and a rendered frame.
+    if (frames.current >= 2) return
+    if (geographic) {
+      const p = runtime.player.position
+      const cell = `${Math.floor(p.x / 800)}:${Math.floor(p.z / 800)}:800`
+      if (!runtime.streaming.roadReady.has(cell) || !runtime.terrainAvailable?.(p) || !runtime.vehicleCollidersReady?.(p) || !runtime.streaming.canEnter?.(p, false)) return
+    }
     if (++frames.current === 2) onStage?.('ready')
   })
   return null
 }
+function TerritoryCommitProbe({ sector, startedAt, runtime }: { sector: MapSector; startedAt: number; runtime: GameRuntime }) {
+  useLayoutEffect(() => {
+    const p = runtime.streaming.publication
+    if (!p || !p.lastAt) return
+    const duration = performance.now() - startedAt
+    p.commits++; p.commitMs += duration; p.maxCommitMs = Math.max(p.maxCommitMs, duration); p.recentCommitMs = duration
+    if (duration > 8) runtime.streaming.lastEvent = { name: 'render até layout territorial', cell: runtime.streaming.cell, durationMs: duration, at: performance.now() }
+  }, [sector, startedAt, runtime])
+  return null
+}
 
-export const GameWorld = memo(function GameWorld({ runtime, mode, quality, paused, worldMap = 'demo', onSectorChange, diagnosticsEnabled = false, onDiagnostics, frustumCullingEnabled = true, diagnosticLayers = DEFAULT_DIAGNOSTIC_LAYERS, diagnosticPhysics = DEFAULT_DIAGNOSTIC_PHYSICS, diagnosticDpr = null, diagnosticShadowSize = null, onStage, onFailure }: { runtime: GameRuntime; mode: CameraMode; quality: GraphicsQuality; paused: boolean; worldMap?: WorldMapId; onSectorChange?: (sector: MapSector | null) => void; diagnosticsEnabled?: boolean; onDiagnostics?: (stats: RenderDiagnostics) => void; frustumCullingEnabled?: boolean; diagnosticLayers?: DiagnosticLayers; diagnosticPhysics?: DiagnosticPhysics; diagnosticDpr?: number | null; diagnosticShadowSize?: 1024 | 2048 | null; onStage?: WorldStageListener; onFailure?: (error: Error) => void }) {
+export const GameWorld = memo(function GameWorld({ runtime, mode, quality, paused, worldMap = 'demo', onSectorChange, diagnosticsEnabled = false, onDiagnostics, onBenchmarkFrame, frustumCullingEnabled = true, diagnosticLayers = DEFAULT_DIAGNOSTIC_LAYERS, diagnosticPhysics = DEFAULT_DIAGNOSTIC_PHYSICS, diagnosticDpr = null, diagnosticShadowSize = null, onStage, onFailure }: { runtime: GameRuntime; mode: CameraMode; quality: GraphicsQuality; paused: boolean; worldMap?: WorldMapId; onSectorChange?: (sector: MapSector | null) => void; diagnosticsEnabled?: boolean; onDiagnostics?: (stats: RenderDiagnostics) => void; onBenchmarkFrame?: (timestamp: number) => void; frustumCullingEnabled?: boolean; diagnosticLayers?: DiagnosticLayers; diagnosticPhysics?: DiagnosticPhysics; diagnosticDpr?: number | null; diagnosticShadowSize?: 1024 | 2048 | null; onStage?: WorldStageListener; onFailure?: (error: Error) => void }) {
   const [sector, setSector] = useState<MapSector | null>(null)
+  const sectorRenderStartedAt = useMemo(() => performance.now(), [sector])
   const spatialStats = useRef<SpatialVisibilityStats | null>(null)
   const loadMetrics = useRef<MapSectorLoadMetrics | null>(null)
   const profile = useMemo(() => createRenderProfile(quality, runtime.settings.visibilityDistanceMeters), [quality, runtime.settings.visibilityDistanceMeters])
@@ -228,6 +267,7 @@ export const GameWorld = memo(function GameWorld({ runtime, mode, quality, pause
   const dpr: [number, number] = quality === 'low' ? [0.7, 1] : quality === 'ultra' ? [1, 2] : quality === 'high' ? [1, 1.75] : [0.8, 1.35]
   const demoVisualsVisible = diagnosticLayers.buildings || diagnosticLayers.roads || diagnosticLayers.vegetation || diagnosticLayers.terrain || diagnosticLayers.water || diagnosticLayers.greenAreas || diagnosticLayers.pois
   return <Canvas fallback={<p>Visualização 3D do mundo.</p>} shadows={diagnosticLayers.shadows && (quality !== 'low' || diagnosticShadowSize !== null)} dpr={diagnosticDpr ?? dpr} camera={{ position: [0, 4, 8], fov: 58, near: worldMap === 'litoral-conectado' ? .5 : .1, far: cameraDistance }} gl={{ antialias: quality !== 'low', powerPreference: 'high-performance' }}>
+    <BenchmarkFrameProbe onFrame={onBenchmarkFrame} />
     <GraphicsLifecycle onStage={onStage} onFailure={onFailure} />
     <CameraRenderDistance far={cameraDistance} near={worldMap === 'litoral-conectado' ? .5 : .1} />
     <WorldLighting quality={quality} geoCenter={worldMap !== 'demo' && sector?.bounds
@@ -241,9 +281,9 @@ export const GameWorld = memo(function GameWorld({ runtime, mode, quality, pause
       <RendererDiagnostics runtime={runtime} enabled={diagnosticsEnabled} profile={profile} spatialStats={spatialStats} loadMetrics={loadMetrics} onUpdate={onDiagnostics} />
       {worldMap === 'demo' ? <><group visible={demoVisualsVisible}><DemoWorld /></group><Player runtime={runtime} mode={mode} profiling={diagnosticsEnabled} /><FollowCamera runtime={runtime} mode={mode} profiling={diagnosticsEnabled} /></> : <>
         <color attach="background" args={['#a8d3d1']} />
-        {sector && <><CollisionDebug sector={sector} runtime={runtime} /><RegionalPanorama sectorId={sector.id} runtime={runtime} quality={quality} showTerrain={diagnosticLayers.terrain} showWater={diagnosticLayers.water} /><LoadedMap sector={sector} runtime={runtime} quality={quality} visibilityDistance={profile.maxDistance} frustumCullingEnabled={frustumCullingEnabled} onSpatialStats={onSpatialStats} layers={diagnosticLayers} physics={diagnosticPhysics} /><Player runtime={runtime} mode={mode} profiling={diagnosticsEnabled} spawn={sector.spawn ?? [(sector.bounds?.width ?? 0) / 2, (sector.bounds?.height ?? 0) / 2]} baseElevation={sector.spawnElevation ?? sampleTerrainElevation(sector.terrain, ...(sector.spawn ?? [0, 0])) ?? 0} minimumTerrainElevation={sector.terrain?.minElevation} /><FollowCamera runtime={runtime} mode={mode} profiling={diagnosticsEnabled} /></>}
+        {sector && <><CollisionDebug sector={sector} runtime={runtime} /><RegionalPanorama sectorId={sector.id} runtime={runtime} quality={quality} showTerrain={diagnosticLayers.terrain} showWater={diagnosticLayers.water} /><LoadedMap sector={sector} runtime={runtime} quality={quality} visibilityDistance={profile.maxDistance} frustumCullingEnabled={frustumCullingEnabled} onSpatialStats={onSpatialStats} layers={diagnosticLayers} physics={diagnosticPhysics} /><TerritoryCommitProbe sector={sector} startedAt={sectorRenderStartedAt} runtime={runtime} /><Player runtime={runtime} mode={mode} profiling={diagnosticsEnabled} spawn={sector.spawn ?? [(sector.bounds?.width ?? 0) / 2, (sector.bounds?.height ?? 0) / 2]} baseElevation={sector.spawnElevation ?? sampleTerrainElevation(sector.terrain, ...(sector.spawn ?? [0, 0])) ?? 0} minimumTerrainElevation={sector.terrain?.minElevation} /><FollowCamera runtime={runtime} mode={mode} profiling={diagnosticsEnabled} /></>}
       </>}
-      {(worldMap === 'demo' || sector) && <FirstWorldFrame onStage={onStage} />}
+      {(worldMap === 'demo' || sector) && <FirstWorldFrame onStage={onStage} runtime={runtime} geographic={worldMap !== 'demo'} />}
     </Physics></Suspense>
   </Canvas>
 })

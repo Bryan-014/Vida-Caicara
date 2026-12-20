@@ -1,0 +1,16 @@
+{
+  "wall": {
+    "residential": ["#f3eee3", "#e5d6ba", "#c9b08c", "#bab9b2", "#c78767", "#a84e40", "#bd8a38", "#6b91a5", "#7c9a77", "#986f58"],
+    "commercial": ["#ece7db", "#d7c6aa", "#aeb4b1", "#c0755b", "#b69349", "#6f91a2", "#8c927b"],
+    "industrial": ["#c7c8c2", "#9fa9a8", "#b59e82", "#a87363", "#7f8e8d"],
+    "public": ["#eee9dc", "#d9cfb5", "#b9b9b0", "#cb9c6c", "#829a90"],
+    "generic": ["#f3eee3", "#e5d6ba", "#c9b08c", "#bab9b2", "#c78767", "#a84e40", "#bd8a38", "#6b91a5", "#7c9a77", "#986f58"]
+  },
+  "roof": {
+    "residential": ["#8b4d3e", "#a3654e", "#6f6760", "#7d817a", "#9c7654"],
+    "commercial": ["#757873", "#8d6c5b", "#696f71", "#a1754f"],
+    "industrial": ["#6b7472", "#797d78", "#8b8275"],
+    "public": ["#787976", "#8c6250", "#a17b5f"],
+    "generic": ["#8b4d3e", "#a3654e", "#6f6760", "#7d817a", "#9c7654"]
+  }
+}

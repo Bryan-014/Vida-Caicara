@@ -294,6 +294,10 @@ Inspeção confirma ausência de metadados Git nesta cópia, streaming por categ
 
 Checkpoint 04.4: atlas 2D independente do streaming 3D implementado em três escalas; ampliação territorial, validação visual e aceite integral permanecem pendentes.
 
+## Integração do personagem Human 3D — 17/12/2026
+
+Modelo GLB com esqueleto integrado como visual do jogador, clipes procedurais adaptados, fallback anterior e diagnóstico no F3. Validação inicial em desenvolvimento e produção no cenário demonstrativo; aprovação visual completa, otimização mobile/LOD e inspeção em todos os mapas seguem pendentes. Ver [relatório técnico](CHARACTER_3D_INTEGRATION_REPORT.md).
+
 ## Autorização e entrega 03.12.1 — 14/12/2026
 
 Autorização posterior permite avançar à texturização apesar do aceite integral pendente da Fase 04; prevalece sobre as restrições históricas de início acima. Implementadas máscaras terrestres no DEM/panorama, acabamentos compartilhados, retirada das malhas verdes e investigação de Guaratuba. Validação visual completa e benchmark sustentado continuam pendentes. Não renumerar relatórios anteriores nem iniciar 03.13 automaticamente. Ver [relatório 03.12.1](PHASE_03_12_1_REPORT.md).
@@ -313,3 +317,61 @@ Física A: freio automático ao soltar acelerador removido; resistências físic
 ### 03.12.3 — oscilação veicular e metadados de ponte
 
 Checkpoint A: resistência corrigida com impulso por passo e limite de momento; teste Rapier de 30 s em repouso passou. Checkpoint B iniciado: tags de ponte recuperáveis dos snapshots OSM e preservadas pelos exportadores, mas derivados e pontes ainda não publicados. Checkpoint C, profiling dos travamentos, pendente. Ver [relatório](PHASE_03_12_3_REPORT.md).
+
+## 03.12.4 — Evolução visual do mundo (autorizada em 16/12/2026)
+
+Esta frente sucede o protótipo 03.12.3 sem renumerar as fases de gameplay. Parte 01, infraestrutura viária e solo urbano, está em andamento: classificação, pavimentações, calçadas visuais, meios-fios e marcação central inicial. A validação visual, o solo urbano e a consolidação de cruzamentos permanecem abertos. Ver [relatório 03.12.4](PHASE_03_12_4_REPORT.md).
+
+| Parte | Escopo | Estado |
+|---|---|---|
+| 01 | Infraestrutura viária e solo urbano | Em andamento |
+| 02 | Arquitetura procedural das edificações: casas, sobrados, prédios, telhados, fachadas, portas, janelas, garagens, sacadas, muros e portões | Planejado |
+| 03 | Vegetação e cobertura natural: árvores, palmeiras, arbustos, gramados, restinga, Mata Atlântica e montanhas | Planejado |
+| 04 | Mobiliário e infraestrutura urbana: postes, fiação, iluminação, placas, semáforos, pontos de ônibus, lixeiras e bancos | Planejado |
+| 05 | Pontes e estruturas especiais: tabuleiros, viadutos, rampas, guarda-corpos, vias sobrepostas e continuidade física | Planejado; depende de dados e validação |
+| 06 | Iluminação, atmosfera e acabamento: materiais, sombras, oclusão, névoa e consistência artística | Planejado |
+| 07 | Consolidação e otimização: expansão territorial, benchmark, memória, GPU, desktop e mobile | Planejado |
+
+### 03.12.4 — Parte 01.2, segunda rodada da infraestrutura viária (16/12/2026)
+
+Checkpoint parcial: metadados OSM das 7.497 vias publicados após comparação com os derivados anteriores, mantendo geometrias, demais categorias e DEM; materiais procedurais de asfalto, hexágonos, blocos e concreto; calçadas visuais omitidas em conflitos locais com edifícios e água; recuo em nós topológicos; presets de inspeção no F3. A física aprovada não mudou. Passaram 169 testes TypeScript, 42 Python e o build. A comparação visual A/B foi registrada, mas o desempenho ainda requer validação controlada fora desta sessão. Faltam malha de cruzamentos, sinalização completa, solo urbano, tratamento de bordas de célula e ensaios de condução. A Parte 01 permanece **em andamento**; a Parte 02 de edificações não foi iniciada. Ver [relatório da segunda rodada](PHASE_03_12_4_PART_02_REPORT.md).
+
+### 03.12.4 — Parte 01.3, terceira rodada da infraestrutura viária (16/12/2026)
+
+Coberturas visuais de junções entre ways coincidentes, consulta de obstáculos em células vizinhas, continuidade das marcações ao dividir vias e índices espaciais para geração detalhada foram implementados. O F3 agora captura três séries de 30 s por timestamps de frame e exporta JSON bruto. Uma amostra de CPU de 150 vias caiu de aproximadamente 4,6 s para 0,24–0,35 s após o índice de água; isso não equivale ao FPS em gameplay. Passaram 174 testes TypeScript, 42 Python e o build. O piloto A tem comparação visual básica/detalhada; uma sobreposição triangular no modo básico foi coberta, restando uma pequena quina. Nos pilotos B, C e Guaratuba há capturas adicionais; no C, a trilha que atravessava visualmente o asfalto foi corrigida. Houve percurso curto em veículo no A e teleporte A–B–A funcional após ajuste da translação física do personagem. O aceite provisório da Parte 01 foi reaberto em 17/12/2026 após testes manuais relatarem stalls em condução/voo e ruído branco. A Parte 02 permanece bloqueada. O encontro viário no B, spawn costeiro próximo da água, percurso longo, travessia de células e desempenho em hardware alvo permanecem no backlog. A física veicular foi preservada. Ver [relatório da terceira rodada](PHASE_03_12_4_PART_03_REPORT.md).
+
+### 03.12.4 — Parte 01.4, estabilidade do mundo aberto (17/12/2026)
+
+Em andamento, aceite pendente do desenvolvedor. O F3 ganhou histórico de frametime, percentis, FPS low e contadores de stalls; a captura deixa de rejeitar um travamento real acima de 1 s com a aba visível. A prioridade de páginas passou a considerar trajetória, câmera e altitude, e a admissão tem limite de tempo configurável. Estas mudanças requerem benchmark A/B em movimento e reprodução do ruído branco no hardware alvo antes de declarar estabilidade. Ver [relatório 01.4](PHASE_03_12_4_PART_04_REPORT.md).
+
+A rodada 01.4.4 adicionou nove cenários temporizados no F3, exportação de telemetria por segundo e política de preempção seletiva dos workers. Uma captura parada de 30 s foi válida; uma caminhada de 60 s percorreu distância insuficiente e não valida streaming. O ruído branco, a memória em cinco minutos, a comparação A/B controlada e a validação em carro/helicóptero continuam pendentes. O console registrou um erro React durante recarga de desenvolvimento. A fase segue aberta; ver [relatório 01.4.4](PHASE_03_12_4_PART_04_4_REPORT.md).
+
+A rodada 01.4.5 removeu a direção da câmera da residência territorial, reduziu publicações React não físicas, reutilizou contexto viário nos workers e reservou geometria para veículos. O ensaio local de rotação ficou sem stalls >250 ms, mas o voo baixo permaneceu em 25,9 FPS com 101 stalls >250 ms em 120 s, antes do ajuste final de colliders. A condução rodoviária foi válida (1.789 m, 40,1 FPS), ainda com 22 stalls >250 ms; a caminhada foi invalidada por bloqueio após 22 m. As condições não equivalem ao viewport/sessão do desenvolvedor. A exceção React e o ruído branco não tiveram causa comprovada; a validação do desenvolvedor continua bloqueando 01.5–01.7 e Parte 02. Ver [relatório 01.4.5](PHASE_03_12_4_PART_04_5_REPORT.md).
+
+A rodada 01.4.6 separou estrutura e detalhes das edificações, estabilizou chaves de cache por grupo de 100 m, levou cores determinísticas aos LODs intermediários/distantes e adicionou A/B no F3. No voo baixo local, o modo original fez 523 construções estruturais em 120 s (16,10 FPS, 80 stalls >250 ms); o incremental corrigido fez 117 construções estruturais e 111 de detalhes (18,98 FPS, 77 stalls). Um voo incremental de cinco minutos percorreu 8,14 km, com 39,46 FPS em faixa menos densa e 110 stalls >250 ms; o heap não cresceu no intervalo líquido. A melhora de fluidez é parcial: picos longos persistem, o ruído branco não foi reproduzido de forma conclusiva e o hardware/viewport do desenvolvedor não foi revalidado. O piloto offline Python abrange uma página, sem troca do formato em produção. **Aceite pendente; 01.5–01.7 e Parte 02 continuam bloqueadas.** Ver [relatório 01.4.6](PHASE_03_12_4_PART_04_6_REPORT.md).
+
+A rodada 01.4.7 integrou cinco páginas VCBS1 e quatro grupos de malha VCBM1 de 100 m como piloto selecionável no F3, com validação e fallback JSON. A paleta e a identidade visual foram unificadas entre formatos e LODs; publicação não essencial e geometria/detalhe passaram a disputar o mesmo orçamento por frame. Três voos de 120 s tiveram 86–90 stalls >250 ms e intervalos medianos de aproximadamente 1,05 s. Num corredor equivalente, 0,5 s de cadência elevou os stalls de 87 para 104 e reduziu o intervalo mediano de 1,08 para 0,81 s; o ciclo de publicação está implicado, mas a operação dominante ainda requer perfil do commit/GPU/GC. O pacote binário funcional com sidecar foi 14,4% maior que JSON comprimido no recorte, e o piloto de malha não demonstrou ganho global de FPS. **Aceite pendente; Parte 01.4 aberta, 01.5–01.7 e Parte 02 bloqueadas.** Ver [relatório 01.4.7](PHASE_03_12_4_PART_04_7_REPORT.md).
+
+### Etapas seguintes da Parte 01 — planejadas, sem autorização de implementação
+
+| Etapa | Escopo | Condição |
+|---|---|---|
+| 01.5 | Infraestrutura viária: classes, marcações, calçadas elevadas e cruzamentos | Somente após validação explícita da 01.4 |
+| 01.6 | Placas, postes e preparação para iluminação noturna | Após 01.5 e benchmark |
+| 01.7 | Matriz de deslocamento, voo, memória, artefatos e comparação A/B | Após integração visual; não substitui validação da 01.4 |
+
+## 03.12.5 — Veículos de Emergência e Sistema Inicial de Aeronaves (em andamento, 17/12/2026)
+
+Checkpoint autorizado em paralelo às pendências da 03.12.4. Integra modelos preparados da viatura policial e do helicóptero dos bombeiros ao protótipo F3, com LODs, física Rapier separada para aeronave, controles contextuais e HUD inicial. O aceite depende de inspeção visual dos modelos, ensaios completos de condução e voo, áudio/luzes, streaming em altitude e benchmarks controlados. A fase 03.12.4 e sua Parte 02 permanecem com o estado anterior. Ver [relatório 03.12.5](PHASE_03_12_5_REPORT.md).
+
+### Segunda rodada da Parte 01.4 — 17/12/2026
+
+Preparação viária movida para pool limitado de Web Workers, buffers transferíveis e cancelamento de resultados obsoletos. Colliders de edifícios divididos em lotes de 24 com admissão gradual. Comparação CPU de células 800/400/200 m registrada; grade publicada preservada. Material sólido de diagnóstico passa a funcionar em vias básicas e detalhadas. Causa do ruído branco, benchmarks de gameplay e aceite manual continuam pendentes. Partes 01.5–01.7 e Parte 02 seguem bloqueadas. Ver [relatório da segunda rodada](PHASE_03_12_4_PART_04_2_REPORT.md).
+
+### Hotfix do carregamento da Parte 01.4 — 17/12/2026
+
+A segunda rodada introduziu uma corrida entre a resposta do worker e a função de integração viária, causando `prepared is undefined` no início do jogo. O consumidor agora só monta após a preparação, a tarefa mantém seu próprio estado de ativação e a prontidão inicial aguarda estrada e física essenciais. O litoral conectado abriu em desenvolvimento e no preview de produção no navegador integrado; Firefox e percursos manuais ainda precisam de validação. Ver [relatório do hotfix](PHASE_03_12_4_PART_04_2_HOTFIX_REPORT.md). A Parte 01.4 continua em andamento e as etapas seguintes permanecem bloqueadas.
+
+### Parte 01.4.3 — tela de carregamento e streaming
+
+A nova tela usa a arte do helicóptero via manifesto local expansível, com seleção ponderada, fallback e transição após prontidão real. Cancelamento de worker ativo libera a CPU; o F3 mostra CPU e buffers dos workers. Validação de desempenho em movimento e diagnóstico do ruído branco permanecem pendentes. Ver [relatório 01.4.3](PHASE_03_12_4_PART_04_3_REPORT.md). Parte 02 e Partes 01.5–01.7 seguem bloqueadas.

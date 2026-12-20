@@ -1,3 +1,4 @@
+import { useRoadWorker } from './workers/useRoadWorker'
 import { facadePlane } from './FacadeAtlas'
 import { acquireArtTexture } from './ArtTextures'
 import { useTerrainMaterial, FinishMaterial, wallFinish, roofFinish } from './SurfaceMaterials'
@@ -14,8 +15,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
-import { areaDisplayColor, buildingDisplayColor, classifyBuilding, createVegetationTreePositions, mapFeatureKey, roadDisplayStyle, sampleTerrainElevation, JsonMapLoader, type MapArea, type MapPointOfInterest, type MapRoad, type MapSector, type MapSectorLoadMetrics, type MapTerrain } from './MapData'
-import { createRoadSurfacePositions } from './RoadGeometry'
+import { areaDisplayColor, buildingDisplayColor, buildingVisualIdentity, classifyBuilding, createVegetationTreePositions, mapFeatureKey, sampleTerrainElevation, JsonMapLoader, type MapArea, type MapPointOfInterest, type MapRoad, type MapSector, type MapSectorLoadMetrics, type MapTerrain } from './MapData'
+import { buildRoadNeighborhoods, type RoadNeighborhood } from './RoadNeighborhood'
 import { buildingCollisionLod, createRenderProfile, distanceToCell, resolveWorldLod, shouldCellCollide, WORLD_CELL_SIZE_METERS, type WorldCell, type WorldLod } from './SpatialRendering'
 import { classifyCellFrustum, updateCameraFrustum, type CellFrustumRelation } from './FrustumCulling'
 import type { GameRuntime } from '../input/runtime'
@@ -69,34 +70,30 @@ function GeoArea({ area, water, terrain, visible, shadowsEnabled, quality, runti
   </mesh>
 }
 
-function Roads({ roads, terrain, lod = 'near', visible, shadowsEnabled, runtime }: { runtime:GameRuntime; roads: MapRoad[]; terrain?: MapTerrain; lod?: Exclude<WorldLod, 'culled'>; visible: boolean; shadowsEnabled: boolean }) {
+function Roads({ cellId, roads, neighborhood, terrain, demSignature, lod = 'near', visible, shadowsEnabled, runtime, quality, options }: { cellId: string; runtime:GameRuntime; roads: MapRoad[]; neighborhood: RoadNeighborhood; terrain?: MapTerrain; demSignature: string; lod?: Exclude<WorldLod, 'culled'>; visible: boolean; shadowsEnabled: boolean; quality: GraphicsQuality; options: DiagnosticLayers }) {
+  const prepared = useRoadWorker({ roads, neighborhood, terrain, lod, quality, options }, demSignature)
+  if (!prepared) return null
+  return <ReadyRoads cellId={cellId} prepared={prepared} visible={visible} shadowsEnabled={shadowsEnabled} runtime={runtime} />
+}
+
+function ReadyRoads({ cellId, prepared, visible, shadowsEnabled, runtime }: { cellId: string; prepared: NonNullable<ReturnType<typeof useRoadWorker>>; visible: boolean; shadowsEnabled: boolean; runtime: GameRuntime }) {
   const layers = usePreparedResource(runtime, () => {
     const started = performance.now()
-    const grouped = new Map<string, { color: string; positions: number[] }>()
-    for (const road of roads) {
-      const style = roadDisplayStyle(road.highway, road.kind, road.width, road.surface)
-      const color = lod === 'far' ? style.trail ? '#b18a5f' : ['motorway', 'trunk', 'primary', 'secondary', 'primary_link'].includes(road.highway ?? '') ? '#555f5c' : '#777b73' : style.color
-      const layer = grouped.get(color) ?? { color, positions: [] }
-      const width = style.width
-      const maxSpacing = lod === 'near' ? 2 : lod === 'mid' ? 8 : 24
-      layer.positions.push(...createRoadSurfacePositions(road.centerline, width, terrain, maxSpacing))
-      grouped.set(color, layer)
-    }
-    const result = [...grouped.values()].filter((layer) => layer.positions.length).map((layer) => {
+    const result = prepared.map(layer => {
       const geometry = new THREE.BufferGeometry()
-      geometry.setAttribute('position', new THREE.Float32BufferAttribute(layer.positions, 3))
-      geometry.computeVertexNormals()
-      geometry.computeBoundingBox()
+      geometry.setAttribute('position', new THREE.BufferAttribute(layer.positions, 3))
+      geometry.setAttribute('normal', new THREE.BufferAttribute(layer.normals, 3))
       geometry.computeBoundingSphere()
       return { ...layer, geometry }
     })
     geometryBuildMetrics.roadBuildMs += performance.now() - started
     geometryBuildMetrics.roadBuilds++
     return result
-  },v=>v.forEach(l=>l.geometry.dispose()),{geometries:new Set(roads.map(r=>roadDisplayStyle(r.highway,r.kind,r.width,r.surface).color)).size+3}, [roads, terrain, lod])
+  }, v => v.forEach(l => l.geometry.dispose()), { geometries: prepared.length }, [prepared])
+  useEffect(() => { if (!layers) return; runtime.streaming.roadReady.add(cellId); return () => { runtime.streaming.roadReady.delete(cellId) } }, [layers, cellId, runtime])
   if(!layers)return null
-  return <group visible={visible}>{layers.map(({ color, geometry }) => <mesh key={color} geometry={geometry} raycast={skipRaycast} receiveShadow={shadowsEnabled}>
-    <FinishMaterial color={color} kind="road" />
+  return <group visible={visible}>{layers.map(({ color, geometry, finish }) => <mesh key={`${color}:${finish}`} geometry={geometry} raycast={skipRaycast} receiveShadow={shadowsEnabled}>
+    {finish === 'detail' ? <meshStandardMaterial color={color} roughness={.92} /> : <FinishMaterial color={color} kind={finish} />}
   </mesh>)}</group>
 }
 
@@ -186,9 +183,7 @@ export function buildingGeometryLayers(buildings: MapSector['buildings'], lod: E
   const walls = new Map<string, THREE.BufferGeometry[]>(), roofs = new Map<string, THREE.BufferGeometry[]>()
   for (const building of buildings) {
     const elevation = building.elevation ?? 0
-    const wallColor = lod === 'far' ? '#b9a185' : lod === 'mid' ? ({
-      residential: '#d4c4a8', commercial: '#caa58a', industrial: '#a9a79a', public: '#b9bba8', generic: '#c9b89d',
-    } as const)[classifyBuilding(building.buildingType)] : buildingDisplayColor(building.buildingType, building.id)
+    const wallColor = buildingDisplayColor(building.buildingType, building.id)
     if (lod !== 'near') {
       const xs = building.footprint.map(([x]) => x), ns = building.footprint.map(([, north]) => north)
       const minX = Math.min(...xs), maxX = Math.max(...xs), minNorth = Math.min(...ns), maxNorth = Math.max(...ns)
@@ -204,14 +199,13 @@ export function buildingGeometryLayers(buildings: MapSector['buildings'], lod: E
     wall.rotateX(-Math.PI / 2); wall.translate(0, elevation, 0)
     const wallGroup = walls.get(wallColor) ?? []; wallGroup.push(wall); walls.set(wallColor, wallGroup)
 
-    if (lod !== 'near') continue
     const category = classifyBuilding(building.buildingType)
     if (building.holes?.length || (building.roofShape && ['flat', 'skillion', 'sawtooth'].includes(building.roofShape))) continue
     const roof = building.roofShape === 'gabled' || category === 'residential'
       ? gableRoof(building.footprint, building.height) : null
     if (!roof) continue
     roof.translate(0, elevation, 0)
-    const roofColor = category === 'industrial' ? '#777b75' : category === 'public' ? '#8b7160' : '#8d5f4a'
+    const roofColor = buildingVisualIdentity(building.buildingType, building.id).roofColor
     const roofGroup = roofs.get(roofColor) ?? []; roofGroup.push(roof); roofs.set(roofColor, roofGroup)
   }
   const merge = (groups: Map<string, THREE.BufferGeometry[]>) => [...groups].map(([color, geometries]) => {
@@ -267,20 +261,35 @@ function CellBuildings({ cell, lod, collidable, collisionEnabled, visible, shado
 }
 
 /** Physics owns a stable detailed representation, independent of camera/visual LOD. */
-function CellCollision({ cell, enabled, runtime }: { cell: WorldCell; enabled: boolean; runtime: GameRuntime }) {
+function CollisionBatch({ buildings, cell, enabled, runtime, ready, index }: { buildings: MapSector['buildings']; cell: WorldCell; enabled: boolean; runtime: GameRuntime; ready: Set<number>; index: number }) {
   const body = useRigidBodyEnabled(enabled)
-  const layers = usePreparedResource(runtime,()=>buildingGeometryLayers(cell.buildings,'near'),v=>[...v.walls,...v.roofs].forEach(l=>l.geometry.dispose()),{geometries:buildingResourceCount(cell.buildings),colliders:buildingResourceCount(cell.buildings)},[cell.buildings],runtime.teleport.destination!==undefined&&['preparing','ready'].includes(runtime.teleport.status)&&distanceToCell(runtime.teleport.destination.x,runtime.teleport.destination.z,cell)<240)
-  useEffect(()=>{if(!layers)return;runtime.teleport.collisionCells.add(cell.id);runtime.debug.cellBounds.set(cell.id,cell);return()=>{runtime.teleport.collisionCells.delete(cell.id);runtime.debug.cellBounds.delete(cell.id)}},[layers,cell,runtime])
-  if(!layers)return null
-  return <RigidBody ref={body} type="fixed" colliders="trimesh" includeInvisible userData={{category:"building",owner:cell.id,source:"OSM/Microsoft building footprints"}}>
-    {[...layers.walls, ...layers.roofs].map((l, i) => <mesh key={i} geometry={l.geometry} visible={false} raycast={skipRaycast} />)}
-  </RigidBody>
+  const geometry = usePreparedResource(runtime, () => {
+    const layers = buildingGeometryLayers(buildings, 'near')
+    const parts = [...layers.walls, ...layers.roofs].map(layer => layer.geometry)
+    for (const part of parts) for (const name of Object.keys(part.attributes)) if (name !== 'position') part.deleteAttribute(name)
+    const result = mergeGeometries(parts, false)
+    parts.forEach(part => part.dispose())
+    if (!result) throw Error('Falha na geometria física')
+    return result
+  }, g => g.dispose(), { geometries: 1, colliders: 1 }, [buildings])
+  useEffect(() => { if(!geometry)return;ready.add(index);return()=>{ready.delete(index)} }, [geometry,ready,index])
+  if(!geometry)return null
+  return <RigidBody ref={body} type="fixed" colliders="trimesh" includeInvisible userData={{category:'building',owner:cell.id,source:'OSM/Microsoft building footprints'}}><mesh geometry={geometry} visible={false} raycast={skipRaycast}/></RigidBody>
+}
+function CellCollision({ cell, enabled, runtime }: { cell: WorldCell; enabled: boolean; runtime: GameRuntime }) {
+  const batches = useMemo(() => Array.from({length:Math.ceil(cell.buildings.length/24)}, (_,i)=>cell.buildings.slice(i*24,(i+1)*24)), [cell.buildings])
+  const ready = useMemo(()=>new Set<number>(),[batches])
+  useFrame(()=>{if(ready.size===batches.length)runtime.teleport.collisionCells.add(cell.id);else runtime.teleport.collisionCells.delete(cell.id)})
+  useEffect(()=>{runtime.debug.cellBounds.set(cell.id,cell);return()=>{runtime.teleport.collisionCells.delete(cell.id);runtime.debug.cellBounds.delete(cell.id)}},[cell,runtime,batches])
+  return <>{batches.map((buildings,index)=><CollisionBatch key={index} buildings={buildings} index={index} ready={ready} cell={cell} runtime={runtime} enabled={enabled}/>)}</>
 }
 
-function buildingFacadeMatrices(buildings: MapSector['buildings']) {
+export function buildingFacadeMatrices(buildings: MapSector['buildings']) {
   const windows: THREE.Matrix4[] = [], doors: THREE.Matrix4[] = []
+  const byBuilding = new Map<string, { windows: THREE.Matrix4[]; doors: THREE.Matrix4[] }>()
   const helper = new THREE.Object3D()
   for (const building of buildings) {
+    const firstWindow = windows.length, firstDoor = doors.length
     if (classifyBuilding(building.buildingType) === 'industrial' || building.footprint.length < 3) continue
     const levels = Math.max(1, Math.min(8, Math.round(building.height / 3)))
     const centerX = building.footprint.reduce((sum, point) => sum + point[0], 0) / building.footprint.length
@@ -314,13 +323,29 @@ function buildingFacadeMatrices(buildings: MapSector['buildings']) {
       helper.rotation.set(0, Math.atan2(nx, nz), 0); helper.scale.set(0.72, Math.min(1.7, building.height * 0.32), 1)
       helper.updateMatrix(); doors.push(helper.matrix.clone())
     }
+    byBuilding.set(building.id, { windows: windows.slice(firstWindow), doors: doors.slice(firstDoor) })
   }
-  return { windows, doors }
+  return { windows, doors, byBuilding }
 }
 
-export function BuildingFacadeDetails({ buildings }: { buildings: MapSector['buildings'] }) {
+export type BuildingFacadeMatrices = ReturnType<typeof buildingFacadeMatrices>
+export function selectFacadeMatrices(all: BuildingFacadeMatrices, buildings: MapSector['buildings'], detailLevel: 0 | 1): BuildingFacadeMatrices {
+  const windows: THREE.Matrix4[] = [], doors: THREE.Matrix4[] = []
+  for (const building of buildings) {
+    const prepared = all.byBuilding.get(building.id)
+    if (!prepared) continue
+    if (detailLevel === 0) windows.push(...prepared.windows)
+    else for (let index = 0; index < prepared.windows.length; index += 4) windows.push(prepared.windows[index])
+    doors.push(...prepared.doors)
+  }
+  return { windows, doors, byBuilding: new Map() }
+}
+export function BuildingFacadeDetails({ buildings, prepared, detailLevel = 0 }: { buildings: MapSector['buildings']; prepared?: BuildingFacadeMatrices; detailLevel?: 0 | 1 }) {
   const windows = useRef<THREE.InstancedMesh>(null), doors = useRef<THREE.InstancedMesh>(null)
-  const matrices = useMemo(() => buildingFacadeMatrices(buildings), [buildings])
+  const complete = useMemo(() => prepared ?? buildingFacadeMatrices(buildings), [prepared, buildings])
+  const matrices = useMemo(() => prepared || detailLevel === 0 ? complete : {
+    windows: complete.windows.filter((_, index) => index % 4 === 0), doors: complete.doors,
+  }, [complete, detailLevel, prepared])
   const windowGeometry = useMemo(() => facadePlane('window'), [])
   const doorGeometry = useMemo(() => facadePlane('door'), [])
   useEffect(() => () => { windowGeometry.dispose(); doorGeometry.dispose() }, [windowGeometry, doorGeometry])
@@ -463,11 +488,11 @@ function TerrainPhysics({terrain,runtime,enabled,streamedTiles}:{terrain:MapTerr
   return <>{active.filter(b=>!streamedTiles||streamedTiles.some(t=>t.page.id===b.id)).map(block=><TerrainCollider key={block.id} block={block} terrain={streamedTiles?.find(t=>t.page.id===block.id)?.terrain??terrain} runtime={runtime} enabled={enabled}/>)}</>
 }
 
-function SpatialCell({ cell, lod, visible, terrain, layers, physics, quality, runtime }: { runtime:GameRuntime; quality: GraphicsQuality; cell: WorldCell; lod: WorldLod; collidable: boolean; visible: boolean; terrain?: MapTerrain; layers: DiagnosticLayers; physics: DiagnosticPhysics }) {
+function SpatialCell({ cell, neighborhood, demSignature, lod, visible, terrain, layers, physics, quality, runtime }: { runtime:GameRuntime; quality: GraphicsQuality; cell: WorldCell; neighborhood: RoadNeighborhood; demSignature: string; lod: WorldLod; collidable: boolean; visible: boolean; terrain?: MapTerrain; layers: DiagnosticLayers; physics: DiagnosticPhysics }) {
   const treePositions = useMemo(() => lod === 'near' ? cell.trees : lod === 'mid' ? cell.trees.filter((_, i) => i % 3 === 0) : [], [cell, lod])
   if (lod === 'culled') return null
   return <group visible={visible}>
-    {cell.roads.length > 0 && <Roads runtime={runtime} roads={cell.roads} terrain={terrain} lod={lod} visible={layers.roads} shadowsEnabled={layers.shadows} />}
+    {cell.roads.length > 0 && <Roads cellId={cell.id} runtime={runtime} roads={cell.roads} neighborhood={neighborhood} terrain={terrain} demSignature={demSignature} lod={lod} visible={layers.roads} shadowsEnabled={layers.shadows} quality={quality} options={layers} />}
     {cell.buildings.length > 0 && layers.buildings && <CellBuildings runtime={runtime} cell={cell} lod={lod} collidable={false} collisionEnabled={physics.buildingColliders} visible={layers.buildings} shadowsEnabled={layers.shadows} />}
     {/* Land cover is sampled on the rendered DEM, never a second floating polygon. */}
     {cell.water.map((area) => <GeoArea runtime={runtime} quality={quality} key={mapFeatureKey('water', area.id)} area={area} water terrain={terrain} visible={layers.water} shadowsEnabled={layers.shadows} />)}
@@ -489,16 +514,20 @@ export function SpatialBuildings({ sector, runtime, quality, visibilityDistance,
 }) {
   const { camera } = useThree()
   const committedPartition = useRef<SpatialSnapshot | undefined>(undefined)
+  const trees = useMemo(() => {
+    const started = performance.now()
+    return { positions: createVegetationTreePositions(sector), ms: performance.now() - started }
+  }, [sector.buildings, sector.roads, sector.vegetation, sector.water])
   const partition = useMemo(() => {
-    const vegetationStarted = performance.now()
-    const trees = createVegetationTreePositions(sector)
-    const vegetationGenerationMs = performance.now() - vegetationStarted
     const partitionStarted = performance.now()
-    const snapshot = updateSpatialSnapshot(committedPartition.current, sector, trees)
-    return { ...snapshot, vegetationGenerationMs, partitionMs: performance.now() - partitionStarted }
-  }, [sector])
+    const snapshot = updateSpatialSnapshot(committedPartition.current, sector, trees.positions)
+    return { ...snapshot, vegetationGenerationMs: trees.ms, partitionMs: performance.now() - partitionStarted }
+  }, [sector.buildings, sector.roads, sector.vegetation, sector.water, sector.pointsOfInterest, trees])
   useLayoutEffect(() => { committedPartition.current = partition }, [partition])
   const cells = partition.cells
+  const committedRoadNeighborhoods = useRef<Map<string, RoadNeighborhood> | undefined>(undefined)
+  const roadNeighborhoods = useMemo(() => buildRoadNeighborhoods(cells, committedRoadNeighborhoods.current), [cells])
+  useLayoutEffect(() => { committedRoadNeighborhoods.current = roadNeighborhoods }, [roadNeighborhoods])
   const profile = useMemo(() => createRenderProfile(quality, visibilityDistance), [quality, visibilityDistance])
   const [active, setActive] = useState<Record<string, { lod: WorldLod; collidable: boolean; visible: boolean }>>({})
   const legacyMode = useRef(runtime.hlod.options.legacy)
@@ -541,11 +570,17 @@ export function SpatialBuildings({ sector, runtime, quality, visibilityDistance,
       collisionCells: 0, cellSizeMeters: WORLD_CELL_SIZE_METERS, vegetationGenerationMs: partition.vegetationGenerationMs, partitionMs: partition.partitionMs, visibilityUpdateMs,
       lodUpdateMs: 0, frustumCullingEnabled, reactVisibilityUpdates: reactVisibilityUpdates.current,
     }
+    // A cruising helicopter needs building physics along its immediate path,
+    // not throughout the full visual horizon. Restore the ground radius before
+    // descending so landing and low flight retain collision coverage.
+    const cruising = runtime.vehicle.driving && runtime.vehicle.modelId === 'fire-helicopter'
+      && runtime.vehicle.agl > 35 && runtime.vehicle.verticalSpeed >= -1
+    const collisionRadius = cruising ? 450 : 950
     for (let index = 0; index < cells.length; index++) {
       const cell = cells[index]
       const relation = relations[index]
       const previous = active[cell.id]
-      const collidable = shouldCellCollide(player,cell,previous?.collidable) || Boolean(target && distanceToCell(target.x,target.z,cell)<240)
+      const collidable = shouldCellCollide(player,cell,previous?.collidable,collisionRadius) || Boolean(target && distanceToCell(target.x,target.z,cell)<240)
       if (relation === 'inside') counts.cellsInsideFrustum++
       else if (relation === 'partial') counts.cellsPartialFrustum++
       else counts.cellsOutsideFrustum++
@@ -573,9 +608,12 @@ export function SpatialBuildings({ sector, runtime, quality, visibilityDistance,
       counts.buildingsCulled = counts.buildingsFrustumCulled + counts.buildingsDistanceCulled
       if (collidable && cell.buildings.length) counts.collisionCells++
     }
-    if(teleporting&&target){const essential=destinationColliderStatus(cells,target,runtime.teleport.collisionCells)
+    if(teleporting&&target){const essential=destinationColliderStatus(cells,target,runtime.teleport.collisionCells,80)
       runtime.teleport.collidersNeeded=essential.needed;runtime.teleport.collidersReady=essential.ready
-      if(runtime.teleport.status==='preparing'&&(!runtime.streaming.active||runtime.streaming.canEnter?.(target,runtime.teleport.destination?.fly??false))&&essential.ready===essential.needed){runtime.teleport.status='ready';runtime.teleport.stage='Prontidão física confirmada';runtime.teleport.lastProgress=performance.now()}
+      if(runtime.teleport.status==='preparing' && runtime.teleport.validated
+        && runtime.teleport.pagesReady===runtime.teleport.pagesNeeded && runtime.teleport.demReady===runtime.teleport.demNeeded
+        && (!runtime.streaming.active||runtime.streaming.canEnter?.(target,runtime.teleport.destination?.fly??false))
+        && essential.ready===essential.needed){runtime.teleport.status='ready';runtime.teleport.stage='Prontidão física confirmada';runtime.teleport.lastProgress=performance.now()}
     }
     counts.cellsCulled = counts.cellsCulledByFrustum + counts.cellsDistanceCulled
     counts.lodUpdateMs = performance.now() - lodStarted
@@ -598,7 +636,7 @@ export function SpatialBuildings({ sector, runtime, quality, visibilityDistance,
     if (!state) return null
     return <group key={cell.id}>
       {state.collidable && cell.buildings.length > 0 && <CellCollision runtime={runtime} cell={cell} enabled={physics.buildingColliders} />}
-      <SpatialCell runtime={runtime} quality={quality} cell={cell} lod={state.lod} collidable={false} visible={state.visible} terrain={sector.terrain} layers={{ ...layers, buildings: layers.buildings && runtime.hlod.options.legacy }} physics={physics} />
+      <SpatialCell runtime={runtime} quality={quality} cell={cell} neighborhood={roadNeighborhoods.get(cell.id)!} demSignature={(sector.terrainTiles ?? []).filter(({page}) => page.bounds[0] <= cell.maxX + 20 && page.bounds[2] >= cell.minX - 20 && page.bounds[1] <= -cell.minZ + 20 && page.bounds[3] >= -cell.maxZ - 20).map(({page}) => page.id).join('|')} lod={state.lod} collidable={false} visible={state.visible} terrain={sector.terrain} layers={{ ...layers, buildings: layers.buildings && runtime.hlod.options.legacy }} physics={physics} />
     </group>
   })}</>
 }

@@ -329,6 +329,8 @@ def build(output: Path = OUTPUT, *, offline: bool = False, refresh_osm: bool = F
                         road_data[key] = str(value)
                 for src,dst in (("bridge","bridge"),("bridge:structure","bridgeStructure"),("level","level"),("tunnel","tunnel"),("ele","ele"),("incline","incline")):
                     if props.get(src) is not None:road_data[dst]=str(props[src])
+                for src,dst in (("sidewalk","sidewalk"),("sidewalk:left","sidewalkLeft"),("sidewalk:right","sidewalkRight"),("service","service"),("cycleway","cycleway"),("shoulder","shoulder"),("smoothness","smoothness"),("turn:lanes","turnLanes"),("junction","junction"),("crossing","crossing"),("lit","lit"),("width","widthTag")):
+                    if props.get(src) is not None:road_data[dst]=str(props[src])
                 if str(props.get("layer","")).lstrip("-").isdigit():road_data["layer"]=int(props["layer"])
                 road_data["osmId"]=osm_id
                 roads.append(road_data)

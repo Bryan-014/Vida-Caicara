@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import expandedSector from '../public/maps/sectors/matinhos-urbano-expandido.json'
 import packageInfo from '../package.json'
-import { buildUrbanHierarchy, prepareBuilding, hlodProfile, projectedPixels, resolveBuildingLod, selectBuilding, DEFAULT_HLOD_OPTIONS } from '../src/core/world/Hlod'
+import { buildUrbanHierarchy, buildingBaseColor, buildingStructureKey, dominantBuildingColor, prepareBuilding, hlodProfile, projectedPixels, resolveBuildingLod, selectBuilding, DEFAULT_HLOD_OPTIONS } from '../src/core/world/Hlod'
 import { partitionWorldFeatures, shouldCellCollide, createRenderProfile } from '../src/core/world/SpatialRendering'
 import { adjustCameraPitch } from '../src/core/input/runtime'
 import { HlodResourceCache } from '../src/core/world/HlodResources'
@@ -69,6 +69,23 @@ describe('HLOD relevance and camera selection', () => {
   })
 })
 describe('HLOD resource ownership', () => {
+  it('keeps deterministic structure keys and colors across page reloads and detail changes', () => {
+    const first = buildUrbanHierarchy([building])
+    const reloaded = buildUrbanHierarchy([{ ...building, footprint: building.footprint.map(p => [...p] as [number, number]) }])
+    const a = [...first.values()][0][0], b = [...reloaded.values()][0][0]
+    expect(buildingStructureKey(a)).toBe(buildingStructureKey(b))
+    expect(buildingBaseColor(a.buildings[0].building)).toBe(buildingBaseColor(b.buildings[0].building))
+    expect(dominantBuildingColor(a.buildings)).toBe(buildingBaseColor(building))
+    const taller = [...buildUrbanHierarchy([{ ...building, height: 9 }]).values()][0][0]
+    expect(buildingStructureKey(taller)).not.toBe(buildingStructureKey(a))
+    const structural = new HlodResourceCache(1, () => {})
+    const details = new HlodResourceCache(1, () => {})
+    structural.request(new Map([[buildingStructureKey(a), () => 'walls-and-roof']]))
+    details.request(new Map([['facade', () => 'windows']]))
+    structural.process(); details.process(); details.clear()
+    expect(structural.get(buildingStructureKey(b))).toBe('walls-and-roof')
+    expect(structural.builds).toBe(1); expect(details.disposals).toBe(1)
+  })
   it('limits builds, reuses resources, cancels obsolete requests and disposes once', () => {
     const disposed: string[] = [], cache = new HlodResourceCache(2, (v: string) => disposed.push(v))
     cache.request(new Map([['a', () => 'A'], ['b', () => 'B'], ['c', () => 'C']]))
@@ -86,6 +103,18 @@ describe('HLOD resource ownership', () => {
     expect(cache.size).toBe(1); expect(cache.queued).toBe(1)
     cache.clear(); cache.request(new Map([['b', () => 2]])); cache.process()
     expect(cache.get('b')).toBe(2)
+  })
+  it('evicts old unrequested buffers when the byte budget is exceeded', () => {
+    const evicted: string[] = []
+    const cache = new HlodResourceCache(4, (value: string) => evicted.push(value), 5, value => value.length)
+    cache.request(new Map([['a', () => 'AAA'], ['b', () => 'BBB']]))
+    cache.process(2, Infinity)
+    expect(cache.bytes).toBe(6) // Both are still requested.
+    cache.request(new Map([['b', () => 'BBB'], ['c', () => 'CC']]))
+    cache.process(2, Infinity)
+    expect(cache.bytes).toBe(5)
+    expect(cache.get('b')).toBe('BBB')
+    expect(evicted).toEqual(['AAA'])
   })
 })
 describe('identity and preferences compatibility', () => {
