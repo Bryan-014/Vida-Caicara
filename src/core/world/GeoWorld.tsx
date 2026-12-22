@@ -7,11 +7,12 @@ import { usePreparedResource } from './usePreparedResource'
 import type { ResidentDem } from './DemStreaming'
 import { terrainBlocks, requiredTerrainBlocks, type TerrainBlock } from './TerrainBlocks'
 import { updateSpatialSnapshot, type SpatialSnapshot } from './IncrementalSpatial'
+import { recordStreamingStage } from './WorldStreaming'
 import { WaterMaterial } from './WaterMaterial'
 import { waterKind, waterSurfaceElevation } from './Hydrography'
 import { TerritorialRaster } from './TerritorialRaster'
 import { CuboidCollider, RigidBody } from '@react-three/rapier'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
@@ -276,13 +277,15 @@ function CollisionBatch({ buildings, cell, enabled, runtime, ready, index }: { b
   if(!geometry)return null
   return <RigidBody ref={body} type="fixed" colliders="trimesh" includeInvisible userData={{category:'building',owner:cell.id,source:'OSM/Microsoft building footprints'}}><mesh geometry={geometry} visible={false} raycast={skipRaycast}/></RigidBody>
 }
-function CellCollision({ cell, enabled, runtime }: { cell: WorldCell; enabled: boolean; runtime: GameRuntime }) {
+const CellCollision = memo(function CellCollision({ cell, enabled, runtime }: { cell: WorldCell; enabled: boolean; runtime: GameRuntime }) {
+  useLayoutEffect(() => { if (runtime.streaming.active) recordStreamingStage(runtime.streaming, 'cellCollisionCommittedRender', 0) })
   const batches = useMemo(() => Array.from({length:Math.ceil(cell.buildings.length/24)}, (_,i)=>cell.buildings.slice(i*24,(i+1)*24)), [cell.buildings])
   const ready = useMemo(()=>new Set<number>(),[batches])
   useFrame(()=>{if(ready.size===batches.length)runtime.teleport.collisionCells.add(cell.id);else runtime.teleport.collisionCells.delete(cell.id)})
+  useEffect(() => { if(runtime.streaming.active)recordStreamingStage(runtime.streaming,'cellCollisionMount',0);return()=>{if(runtime.streaming.active)recordStreamingStage(runtime.streaming,'cellCollisionUnmount',0)} }, [runtime])
   useEffect(()=>{runtime.debug.cellBounds.set(cell.id,cell);return()=>{runtime.teleport.collisionCells.delete(cell.id);runtime.debug.cellBounds.delete(cell.id)}},[cell,runtime,batches])
   return <>{batches.map((buildings,index)=><CollisionBatch key={index} buildings={buildings} index={index} ready={ready} cell={cell} runtime={runtime} enabled={enabled}/>)}</>
-}
+})
 
 export function buildingFacadeMatrices(buildings: MapSector['buildings']) {
   const windows: THREE.Matrix4[] = [], doors: THREE.Matrix4[] = []
@@ -488,7 +491,9 @@ function TerrainPhysics({terrain,runtime,enabled,streamedTiles}:{terrain:MapTerr
   return <>{active.filter(b=>!streamedTiles||streamedTiles.some(t=>t.page.id===b.id)).map(block=><TerrainCollider key={block.id} block={block} terrain={streamedTiles?.find(t=>t.page.id===block.id)?.terrain??terrain} runtime={runtime} enabled={enabled}/>)}</>
 }
 
-function SpatialCell({ cell, neighborhood, demSignature, lod, visible, terrain, layers, physics, quality, runtime }: { runtime:GameRuntime; quality: GraphicsQuality; cell: WorldCell; neighborhood: RoadNeighborhood; demSignature: string; lod: WorldLod; collidable: boolean; visible: boolean; terrain?: MapTerrain; layers: DiagnosticLayers; physics: DiagnosticPhysics }) {
+const SpatialCell = memo(function SpatialCell({ cell, neighborhood, demSignature, lod, visible, terrain, layers, physics, quality, runtime }: { runtime:GameRuntime; quality: GraphicsQuality; cell: WorldCell; neighborhood: RoadNeighborhood; demSignature: string; lod: WorldLod; collidable: boolean; visible: boolean; terrain?: MapTerrain; layers: DiagnosticLayers; physics: DiagnosticPhysics }) {
+  useLayoutEffect(() => { if (runtime.streaming.active) recordStreamingStage(runtime.streaming, 'spatialCellCommittedRender', 0) })
+  useEffect(() => { if(runtime.streaming.active)recordStreamingStage(runtime.streaming,'spatialCellMount',0);return()=>{if(runtime.streaming.active)recordStreamingStage(runtime.streaming,'spatialCellUnmount',0)} }, [runtime])
   const treePositions = useMemo(() => lod === 'near' ? cell.trees : lod === 'mid' ? cell.trees.filter((_, i) => i % 3 === 0) : [], [cell, lod])
   if (lod === 'culled') return null
   return <group visible={visible}>
@@ -499,7 +504,19 @@ function SpatialCell({ cell, neighborhood, demSignature, lod, visible, terrain, 
     {cell.trees.length > 0 && <VegetationTrees runtime={runtime} positions={treePositions} terrain={terrain} visible={layers.vegetation} shadowsEnabled={layers.shadows} />}
     {cell.pois.length > 0 && <PoiMarkers runtime={runtime} points={cell.pois} terrain={terrain} visible={layers.pois} />}
   </group>
-}
+})
+
+type CellViewState = { lod: WorldLod; collidable: boolean; visible: boolean }
+const SpatialCellEntry = memo(function SpatialCellEntry({ cell, state, neighborhood, demSignature, terrain, layers, physics, quality, runtime }: {
+  cell: WorldCell; state: CellViewState; neighborhood: RoadNeighborhood; demSignature: string; terrain?: MapTerrain;
+  layers: DiagnosticLayers; physics: DiagnosticPhysics; quality: GraphicsQuality; runtime: GameRuntime
+}) {
+  useLayoutEffect(() => { if (runtime.streaming.active) recordStreamingStage(runtime.streaming, 'cellEntryCommittedRender', 0) })
+  return <group>
+    {state.collidable && cell.buildings.length > 0 && <CellCollision runtime={runtime} cell={cell} enabled={physics.buildingColliders} />}
+    <SpatialCell runtime={runtime} quality={quality} cell={cell} neighborhood={neighborhood} demSignature={demSignature} lod={state.lod} collidable={false} visible={state.visible} terrain={terrain} layers={layers} physics={physics} />
+  </group>
+})
 
 export interface SpatialVisibilityStats {
   cellsNear: number; cellsMid: number; cellsFar: number; cellsCulled: number
@@ -513,20 +530,29 @@ export function SpatialBuildings({ sector, runtime, quality, visibilityDistance,
   sector: MapSector; runtime: GameRuntime; quality: GraphicsQuality; visibilityDistance: number; frustumCullingEnabled: boolean; onStats?: (stats: SpatialVisibilityStats) => void; layers: DiagnosticLayers; physics: DiagnosticPhysics
 }) {
   const { camera } = useThree()
+  const visualLayers = useMemo(() => ({ ...layers, buildings: layers.buildings && runtime.hlod.options.legacy }), [layers, runtime.hlod.options.legacy])
   const committedPartition = useRef<SpatialSnapshot | undefined>(undefined)
   const trees = useMemo(() => {
+    if (sector.preparedTrees) return { positions: sector.preparedTrees, ms: 0 }
     const started = performance.now()
     return { positions: createVegetationTreePositions(sector), ms: performance.now() - started }
-  }, [sector.buildings, sector.roads, sector.vegetation, sector.water])
+  }, [sector.preparedTrees, sector.buildings, sector.roads, sector.vegetation, sector.water])
   const partition = useMemo(() => {
     const partitionStarted = performance.now()
     const snapshot = updateSpatialSnapshot(committedPartition.current, sector, trees.positions)
-    return { ...snapshot, vegetationGenerationMs: trees.ms, partitionMs: performance.now() - partitionStarted }
+    const partitionMs = performance.now() - partitionStarted
+    if (runtime.streaming.active) recordStreamingStage(runtime.streaming, 'spatialPartitionRender', partitionMs)
+    return { ...snapshot, vegetationGenerationMs: trees.ms, partitionMs }
   }, [sector.buildings, sector.roads, sector.vegetation, sector.water, sector.pointsOfInterest, trees])
   useLayoutEffect(() => { committedPartition.current = partition }, [partition])
   const cells = partition.cells
   const committedRoadNeighborhoods = useRef<Map<string, RoadNeighborhood> | undefined>(undefined)
-  const roadNeighborhoods = useMemo(() => buildRoadNeighborhoods(cells, committedRoadNeighborhoods.current), [cells])
+  const roadNeighborhoods = useMemo(() => {
+    const started = performance.now()
+    const result = buildRoadNeighborhoods(cells, committedRoadNeighborhoods.current)
+    if (runtime.streaming.active) recordStreamingStage(runtime.streaming, 'roadNeighborhoodRender', performance.now() - started)
+    return result
+  }, [cells])
   useLayoutEffect(() => { committedRoadNeighborhoods.current = roadNeighborhoods }, [roadNeighborhoods])
   const profile = useMemo(() => createRenderProfile(quality, visibilityDistance), [quality, visibilityDistance])
   const [active, setActive] = useState<Record<string, { lod: WorldLod; collidable: boolean; visible: boolean }>>({})
@@ -596,7 +622,8 @@ export function SpatialBuildings({ sector, runtime, quality, visibilityDistance,
         visible = lod !== 'culled'
         if (lod === 'culled') counts.cellsDistanceCulled++
       }
-      next[cell.id] = { lod, collidable, visible }
+      next[cell.id] = previous && previous.lod === lod && previous.collidable === collidable && previous.visible === visible
+        ? previous : { lod, collidable, visible }
       if (!cellFrustumCulled) {
         if (lod === 'near') counts.cellsNear++
         else if (lod === 'mid') counts.cellsMid++
@@ -634,10 +661,7 @@ export function SpatialBuildings({ sector, runtime, quality, visibilityDistance,
   return <><HlodBuildings sector={sector} runtime={runtime} quality={quality} visibilityDistance={visibilityDistance} frustumCullingEnabled={frustumCullingEnabled} visible={layers.buildings} shadows={layers.shadows} />{cells.map((cell) => {
     const state = active[cell.id]
     if (!state) return null
-    return <group key={cell.id}>
-      {state.collidable && cell.buildings.length > 0 && <CellCollision runtime={runtime} cell={cell} enabled={physics.buildingColliders} />}
-      <SpatialCell runtime={runtime} quality={quality} cell={cell} neighborhood={roadNeighborhoods.get(cell.id)!} demSignature={(sector.terrainTiles ?? []).filter(({page}) => page.bounds[0] <= cell.maxX + 20 && page.bounds[2] >= cell.minX - 20 && page.bounds[1] <= -cell.minZ + 20 && page.bounds[3] >= -cell.maxZ - 20).map(({page}) => page.id).join('|')} lod={state.lod} collidable={false} visible={state.visible} terrain={sector.terrain} layers={{ ...layers, buildings: layers.buildings && runtime.hlod.options.legacy }} physics={physics} />
-    </group>
+    return <SpatialCellEntry key={cell.id} runtime={runtime} quality={quality} cell={cell} state={state} neighborhood={roadNeighborhoods.get(cell.id)!} demSignature={(sector.terrainTiles ?? []).filter(({page}) => page.bounds[0] <= cell.maxX + 20 && page.bounds[2] >= cell.minX - 20 && page.bounds[1] <= -cell.minZ + 20 && page.bounds[3] >= -cell.maxZ - 20).map(({page}) => page.id).join('|')} terrain={sector.terrain} layers={visualLayers} physics={physics} />
   })}</>
 }
 

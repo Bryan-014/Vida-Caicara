@@ -73,6 +73,7 @@ describe('map coordinate conversion', () => {
     expect(trees.length).toBeGreaterThan(0)
     expect(trees.length).toBeLessThan(4000)
     expect(trees).toEqual(createVegetationTreePositions(expanded))
+    expect(createVegetationTreePositions({ ...expanded, roads: [...expanded.roads] })).toEqual(trees)
   })
 
   it('namespaces equal OSM identifiers across feature categories deterministically', () => {

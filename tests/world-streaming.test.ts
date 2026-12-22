@@ -34,6 +34,7 @@ describe('territorial resource streaming', () => {
     const cache=new WorldStreamCache(small(),LOW_STREAM_BUDGET,()=>new Promise(resolve=>callbacks.push(resolve)))
     cache.reconcile(['0']);await flush();cache.reconcile(['1']);await flush()
     callbacks[0](payload);await flush();cache.prepare();expect(cache.entries.get('0')!.payload).toBeUndefined()
+    expect(cache.deltas.drain()).toEqual([])
     callbacks[1](payload);await flush();cache.prepare();expect(cache.entries.get('1')!.state).toBe('available')
     cache.reconcile(['0']);await flush();callbacks[2](payload);await flush();cache.prepare()
     expect(cache.entries.get('0')!.state).toBe('available');expect(cache.entries.get('1')!.payload).toBeUndefined();cache.dispose()
@@ -93,4 +94,32 @@ it('preserves category identity when unrelated pages arrive',async()=>{
  expect(second.roads).not.toBe(first.roads)
  cache.dispose()
  expect(cache.compose(base as unknown as MapSector).buildings).toHaveLength(0)
+})
+
+it('publishes prepared trees by vegetation page, independent of arrival order and unrelated roads', async () => {
+ const manifest: StreamingManifest = { ...small(), sourceSha256:'source', treePilot:{version:1,seed:'fnv1a-lcg-v1',sourceSha256:'source'},
+  resources:[
+   {id:'a',cell:'0_0',category:'vegetation',path:'a.json',bytes:100,count:1,bounds:[0,0,800,800]},
+   {id:'b',cell:'1_0',category:'vegetation',path:'b.json',bytes:100,count:1,bounds:[800,0,1600,800]},
+   {id:'road',cell:'9_9',category:'roads',path:'road.json',bytes:100,count:0,bounds:[7200,7200,8000,8000]},
+  ] }
+ const callbacks = new Map<string,(payload:ResourcePayload)=>void>()
+ const cache = new WorldStreamCache(manifest,LOW_STREAM_BUDGET,resource=>new Promise(resolve=>callbacks.set(resource.id,resolve)))
+ const area = (id:string) => ({id,kind:'grass',rings:[[[0,0],[1,0],[1,1]]] as [number,number][][]})
+ cache.reconcile(['a','b']);await flush()
+ callbacks.get('b')!({category:'vegetation',features:[area('b')],treePilot:{version:1,positions:[[900,100]]}})
+ callbacks.get('a')!({category:'vegetation',features:[area('a')],treePilot:{version:1,positions:[[100,100]]}})
+ await flush();cache.prepare()
+ const first=cache.compose(base as unknown as MapSector)
+ expect(first.preparedTrees).toEqual([[100,100],[900,100]])
+ expect(cache.deltas.drain().map(delta=>`${delta.kind}:${delta.record.id}`)).toEqual(['add:a','add:b'])
+ cache.reconcile(['a','b','road']);await flush()
+ callbacks.get('road')!({category:'roads',features:[]});await flush();cache.prepare()
+ const afterRoad=cache.compose(base as unknown as MapSector)
+ expect(afterRoad.preparedTrees).toBe(first.preparedTrees)
+ expect(cache.deltas.drain().map(delta=>`${delta.kind}:${delta.record.id}`)).toEqual(['add:road'])
+ cache.reconcile(['b','road']);cache.prepare()
+ expect(cache.compose(base as unknown as MapSector).preparedTrees).toEqual([[900,100]])
+ expect(cache.deltas.drain().map(delta=>`${delta.kind}:${delta.record.id}`)).toEqual(['remove:a'])
+ cache.dispose()
 })

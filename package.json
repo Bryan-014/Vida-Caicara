@@ -11,8 +11,12 @@
     "benchmark:spatial": "vite-node tools/benchmark/spatial-cells.ts",
     "benchmark:hlod": "vite-node tools/benchmark/hlod-selection.ts",
     "benchmark:streaming": "vite-node tools/benchmark/world-streaming.ts",
+    "benchmark:trees": "vite-node tools/benchmark/tree-pilot.ts",
+    "benchmark:roads-pilot": "vite-node tools/benchmark/road-pilot.ts",
     "geo:streaming": "python3 tools/geo-pipeline/streaming.py public/maps/sectors/matinhos-praia-central.json public/maps/streaming/matinhos-praia-central && python3 tools/geo-pipeline/streaming.py public/maps/sectors/matinhos-urbano-expandido.json public/maps/streaming/matinhos-urbano-expandido",
     "geo:surfaces": ".venv-geo/bin/python tools/geo-pipeline/surface_cover.py",
+    "geo:trees": "python3 tools/geo-pipeline/build_tree_pilot.py",
+    "geo:roads-pilot": "vite-node tools/geo-pipeline/prepare_road_pilot.ts",
     "benchmark:materials": "vite-node tools/benchmark/surface-materials.ts"
   },
   "dependencies": {

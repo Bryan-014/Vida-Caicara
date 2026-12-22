@@ -24,6 +24,8 @@ export interface MapSector {
   destinations?: Array<{id:string;name:string;position:[number,number];elevation:number}>
 
   mapOverview?: { roads: MapRoad[] }
+  /** Offline vegetation pilot; an empty array is a valid prepared resident set. */
+  preparedTrees?: [number, number][]
   id: string; regionId: string; origin: [number, number]; buildings: MapBuilding[]; roads: MapRoad[]
   coordinateSystem?: string; unit?: 'meters'; bounds?: { west: number; south: number; east: number; north: number; width: number; height: number; minEast?: number; maxEast?: number; minNorth?: number; maxNorth?: number }
   vegetation?: MapArea[]; water?: MapArea[]; pointsOfInterest?: MapPointOfInterest[]; spawn?: [number, number]; spawnElevation?: number; terrain?: MapTerrain
@@ -170,11 +172,28 @@ function stableHash(value: string) {
   return hash >>> 0
 }
 /** Sparse deterministic trees sampled only inside mapped green polygons and clear of mapped features. */
-export function createVegetationTreePositions(sector: MapSector): [number, number][] {
+const vegetationObstacleIndexes = new WeakMap<object, Map<string, unknown[]>>()
+export function createVegetationTreePositions(sector: MapSector, onTree?: (areaId: string, point: [number, number]) => void): [number, number][] {
   const result: [number, number][] = []
+  const treeBins = new Map<string, [number, number][]>()
+  const treeBinSize = 3.4
+  const nearbyTree = ([east, north]: [number, number]) => {
+    const x = Math.floor(east / treeBinSize), y = Math.floor(north / treeBinSize)
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++)
+      if (treeBins.get(`${x + dx}:${y + dy}`)?.some(([px, py]) => Math.hypot(east - px, north - py) < treeBinSize)) return true
+    return false
+  }
+  const addTree = (point: [number, number], areaId: string) => {
+    result.push(point)
+    onTree?.(areaId, point)
+    const key = `${Math.floor(point[0] / treeBinSize)}:${Math.floor(point[1] / treeBinSize)}`
+    const bin = treeBins.get(key) ?? []; bin.push(point); treeBins.set(key, bin)
+  }
   const greenKinds = new Set(['park', 'garden', 'grass', 'wood', 'forest', 'orchard', 'recreation_ground'])
   const indexSize = 100, obstaclePadding = 24
   const index = <T,>(features: T[], coordinates: (feature: T) => [number, number][]) => {
+    const cached = vegetationObstacleIndexes.get(features)
+    if (cached) return cached as Map<string, T[]>
     const bins = new Map<string, T[]>()
     for (const feature of features) {
       const points = coordinates(feature)
@@ -186,6 +205,7 @@ export function createVegetationTreePositions(sector: MapSector): [number, numbe
         const key = `${x}:${z}`, bin = bins.get(key) ?? []; bin.push(feature); bins.set(key, bin)
       }
     }
+    vegetationObstacleIndexes.set(features, bins as Map<string, unknown[]>)
     return bins
   }
   const buildingIndex = index(sector.buildings, (b) => b.footprint)
@@ -213,8 +233,8 @@ export function createVegetationTreePositions(sector: MapSector): [number, numbe
       if (nearby(waterIndex, ...point).some((water) => pointInArea(point, water.rings) || distanceToRings(point, water.rings) < 1.5)) continue
       if (nearby(buildingIndex, ...point).some((building) => pointInRing(point, building.footprint) || distanceToRings(point, [building.footprint]) < 1.5)) continue
       const nearRoad = nearby(roadIndex, ...point).some((road) => road.centerline.slice(1).some((next, index) => segmentDistance(point, road.centerline[index], next) < road.width / 2 + 1.8))
-      if (nearRoad || result.some(([x, y]) => Math.hypot(point[0] - x, point[1] - y) < 3.4)) continue
-      result.push(point); placed++
+      if (nearRoad || nearbyTree(point)) continue
+      addTree(point, area.id); placed++
     }
   }
   return result

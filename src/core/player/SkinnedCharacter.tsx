@@ -79,7 +79,9 @@ export function SkinnedCharacter({ motion, runtime }: { motion: MutableRefObject
     runtime.character.triangles = rig.triangles
     runtime.character.available = [...rig.actions.keys()]
     runtime.character.error = ''
-    return () => { rig.mixer.stopAllAction(); rig.mixer.uncacheRoot(rig.scene); rigRef.current = null }
+    // StrictMode can replay this effect with the same rig. Uncaching the root
+    // invalidates the actions above and makes their next play() fail.
+    return () => { rig.mixer.stopAllAction(); rigRef.current = null }
   }, [rig, runtime])
   useEffect(() => {
     if (!error) return

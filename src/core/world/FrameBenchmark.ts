@@ -31,6 +31,14 @@ export const BENCHMARK_WARMUP_MS = 5_000
 export const BENCHMARK_COLLECT_MS = 30_000
 export const BENCHMARK_REPETITIONS = 3
 
+/** Sparse telemetry limits statistical comparison, never invalidates raw frames. */
+export function captureValidity(runs: FrameSummary[], progressError: string | null, samples: number, recommendedSamples: number) {
+  const valid = runs.every(run => run.valid) && !progressError
+  return { valid, comparable: valid && samples >= recommendedSamples,
+    invalidReason: valid ? '' : progressError || runs.map(run => run.reason).filter(Boolean).join('; ') || 'Captura inválida',
+    comparisonNote: valid && samples < recommendedSamples ? `Telemetria por segundo esparsa: ${samples} amostras; frames brutos e percurso preservados` : '' }
+}
+
 export function percentile(values: number[], fraction: number): number {
   if (!values.length) return 0
   const sorted = [...values].sort((a, b) => a - b)

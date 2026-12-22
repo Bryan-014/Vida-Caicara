@@ -25,6 +25,8 @@ describe('road consolidation', () => {
     expect(positions.every(Number.isFinite)).toBe(true)
     expect(new Set(positions.filter((_, index) => index % 3 === 1))).toEqual(new Set([.108]))
     expect(buildRoadNeighborhoods(cells, neighborhoods).get('0:-1:800')).toBe(western)
+    const vegetationOnly = cells.map(cell => ({ ...cell, vegetation: [{ id: 'grass', kind: 'grass', rings: [[[0, 0], [1, 0], [1, 1]] as [number, number][]] }] }))
+    expect(buildRoadNeighborhoods(vegetationOnly, neighborhoods)).toBe(neighborhoods)
   })
 
   it('preserves dash phase and trims markings at a split junction', () => {

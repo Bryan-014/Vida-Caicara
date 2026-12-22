@@ -7,12 +7,12 @@ import type { MapSector } from '../../core/world/MapData'
 import type { RenderDiagnostics } from '../../core/GameWorld'
 import type { DiagnosticLayers, DiagnosticPhysics } from '../../core/world/WorldDiagnostics'
 import type { FrameSummary } from '../../core/world/FrameBenchmark'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { URBAN_PILOTS } from '../../core/world/UrbanPilots'
 import { CHARACTERS, CHARACTER_ANIMATIONS, type CharacterAnimation } from '../../core/player/CharacterCatalog'
 import { MOVEMENT_SCENARIOS, type MovementScenario } from '../../core/world/MovementBenchmark'
 
-export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics, frustumCullingEnabled, onFrustumCulling, diagnosticLayers, onDiagnosticLayer, onAllVisualLayers, diagnosticPhysics, onDiagnosticPhysics, diagnosticDpr, onDiagnosticDpr, diagnosticShadowSize, onDiagnosticShadowSize, benchmarkStatus, benchmarkActive, benchmarkSummary, onStartBenchmark, onStartMovementBenchmark, onStopBenchmark, movementScenario, onMovementScenario, onExportBenchmark, onFly, onSpeed, onMinimap, onTeleport, onCamera }: {
+export const DebugPanel = memo(function DebugPanel({ runtime, position, sector, mode, renderDiagnostics, frustumCullingEnabled, onFrustumCulling, diagnosticLayers, onDiagnosticLayer, onAllVisualLayers, diagnosticPhysics, onDiagnosticPhysics, diagnosticDpr, onDiagnosticDpr, diagnosticShadowSize, onDiagnosticShadowSize, benchmarkStatus, benchmarkActive, benchmarkSummary, onStartBenchmark, onStartMovementBenchmark, onStartSilentBenchmark, onStopBenchmark, movementScenario, onMovementScenario, onExportBenchmark, visualIntervalMs, onVisualIntervalMs, onFly, onSpeed, onMinimap, onTeleport, onCamera }: {
   runtime: GameRuntime; position: { x: number; y: number; z: number }; sector: MapSector | null; mode: CameraMode; renderDiagnostics?: RenderDiagnostics | null
   frustumCullingEnabled: boolean; onFrustumCulling: (enabled: boolean) => void
   diagnosticLayers: DiagnosticLayers; onDiagnosticLayer: (layer: keyof DiagnosticLayers, enabled: boolean) => void; onAllVisualLayers: (enabled: boolean) => void
@@ -20,14 +20,16 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
   diagnosticDpr: number | null; onDiagnosticDpr: (dpr: number | null) => void
   diagnosticShadowSize: 1024 | 2048 | null; onDiagnosticShadowSize: (size: 1024 | 2048 | null) => void
   benchmarkStatus: string; benchmarkActive: boolean; onStartBenchmark: () => void; onExportBenchmark: () => void
-  onStartMovementBenchmark: () => void; onStopBenchmark: () => void; movementScenario: MovementScenario; onMovementScenario: (scenario: MovementScenario) => void
-  benchmarkSummary: { runs: FrameSummary[]; valid: boolean; invalidReason: string } | null
+  onStartMovementBenchmark: () => void; onStartSilentBenchmark: () => void; onStopBenchmark: () => void; movementScenario: MovementScenario; onMovementScenario: (scenario: MovementScenario) => void
+  benchmarkSummary: { runs: FrameSummary[]; valid: boolean; invalidReason: string; comparable?: boolean; comparisonNote?: string } | null
+  visualIntervalMs: number; onVisualIntervalMs: (value: number) => void
   onFly: () => void; onSpeed: (speed: number) => void; onMinimap: (visible: boolean) => void; onTeleport: () => void; onCamera: () => void
 }) {
   const [, refresh] = useState(0)
   const [pilotMode, setPilotMode] = useState<'surface' | 'aerial'>('surface')
   const [pilotHeight, setPilotHeight] = useState(15)
-  useEffect(() => { const id = window.setInterval(() => refresh(value => value + 1), 500); return () => window.clearInterval(id) }, [])
+  useEffect(() => { const id = window.setInterval(() => refresh(value => value + 1), visualIntervalMs); return () => window.clearInterval(id) }, [visualIntervalMs])
+  const historyPoints = useMemo(() => renderDiagnostics?.frameHistory.samples.map((ms, index, all) => `${all.length < 2 ? 0 : index * 239 / (all.length - 1)},${Math.max(0, 70 - Math.min(ms, 160) * .34)}`).join(' ') ?? '', [renderDiagnostics?.frameHistory.samples])
   const changeCollision = (update: () => void) => { update(); refresh(value => value + 1) }
   const exportGraphicState = () => {
     const state = { timestamp: new Date().toISOString(), sector: sector?.id, position, camera: runtime.camera,
@@ -97,6 +99,7 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
       <p>Integrações de grupos com buffers offline nesta sessão: {runtime.streaming.pilotMeshIntegrations ?? 0}</p>
       <label>Cadência de publicação (experimento) <select aria-label="Cadência de publicação" value={runtime.debug.publicationIntervalSeconds} onChange={e => { runtime.debug.publicationIntervalSeconds = Number(e.target.value); refresh(v => v + 1) }}><option value={0.25}>0,25 s</option><option value={0.5}>0,5 s</option><option value={1}>1 s padrão</option><option value={2}>2 s</option></select></label>
       {runtime.streaming.publication && <p>Publicações {runtime.streaming.publication.count} · composição {runtime.streaming.publication.composeMs.toFixed(1)} ms · render→layout {runtime.streaming.publication.commits} / {runtime.streaming.publication.commitMs.toFixed(1)} ms acumulados · máximo {runtime.streaming.publication.maxCommitMs.toFixed(1)} ms</p>}
+      {runtime.streaming.deltaStats && <p>Deltas residentes: +{runtime.streaming.deltaStats.added} / −{runtime.streaming.deltaStats.removed} · último lote {runtime.streaming.deltaStats.lastBatch} recursos em {runtime.streaming.deltaStats.lastCells} células</p>}
       <div className="debug-layer-grid">{([
         ['legacy', 'Comparar representação anterior'], ['relevance', 'Seleção por relevância'],
         ['screenSize', 'Seleção por tamanho aparente'], ['regions', 'Colorir regiões LOD'], ['landmarks', 'Destacar landmarks'],
@@ -147,13 +150,15 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
     </section>
     <section><h3>CAPTURA A/B · 3 REPETIÇÕES</h3>
       <label>Cenário de movimento <select value={movementScenario} disabled={benchmarkActive} onChange={event => onMovementScenario(event.target.value as MovementScenario)}>{Object.entries(MOVEMENT_SCENARIOS).map(([key, value]) => <option key={key} value={key}>{value.label} · {value.seconds} s</option>)}</select></label>
-      <div className="debug-actions"><button disabled={benchmarkActive} onClick={onStartMovementBenchmark}>Iniciar percurso automatizado</button><button disabled={!benchmarkActive} onClick={onStopBenchmark}>Interromper</button></div>
+      <div className="debug-actions"><button disabled={benchmarkActive} onClick={onStartMovementBenchmark}>Iniciar percurso automatizado</button><button disabled={benchmarkActive} onClick={onStartSilentBenchmark}>Capturar com F3 oculto</button><button disabled={!benchmarkActive} onClick={onStopBenchmark}>Interromper</button></div>
+      <label>Atualização visual F3 <select aria-label="Intervalo visual do F3" value={visualIntervalMs} onChange={event => onVisualIntervalMs(Number(event.target.value))}><option value={500}>0,5 s</option><option value={1000}>1 s</option><option value={2000}>2 s</option></select></label>
       <p>O cenário aplica os controles reais. Posicione o personagem no corredor desejado; entre no carro para condução ou no helicóptero e estabeleça a altitude para voo. O percurso segue a direção atual.</p>
       <button disabled={benchmarkActive} onClick={onStartBenchmark}>{benchmarkActive ? benchmarkStatus : 'Iniciar benchmark · 5 s + 30 s × 3'}</button>
       {benchmarkStatus && !benchmarkActive && <p>{benchmarkStatus}</p>}
       {benchmarkSummary && <div className="debug-grid">
         <span>Mapa</span><b>{sector?.id ?? 'Demonstração'}</b>
         <span>Estado</span><b>{benchmarkSummary.valid ? 'válido' : `inválido: ${benchmarkSummary.invalidReason}`}</b>
+        {benchmarkSummary.comparisonNote && <><span>Comparação</span><b>{benchmarkSummary.comparisonNote}</b></>}
         {benchmarkSummary.runs.map((run, index) => <div className="debug-grid" key={index}>
           <span>Repetição {index + 1} · frames / FPS</span><b>{run.frames} / {run.fps.toFixed(1)}</b>
           <span>Frame médio / P95 / P99</span><b>{run.meanMs.toFixed(1)} / {run.p95Ms.toFixed(1)} / {run.p99Ms.toFixed(1)} ms</b>
@@ -193,6 +198,7 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
       <span>Workers · pendentes / concluídos / CPU / buffers</span><b>{renderDiagnostics.workers.pending} / {renderDiagnostics.workers.completed} / {renderDiagnostics.workers.cpuMs.toFixed(0)} ms / {(renderDiagnostics.workers.transferredBytes/1048576).toFixed(1)} MiB</b>
       <span>Workers · criados / encerrados / cancelados / descartados</span><b>{renderDiagnostics.workers.created} / {renderDiagnostics.workers.terminated} / {renderDiagnostics.workers.cancelled} / {renderDiagnostics.workers.discarded}</b>
       <span>Workers · espera média / postMessage total</span><b>{(renderDiagnostics.workers.queueWaitMs / Math.max(1, renderDiagnostics.workers.queueStarts)).toFixed(1)} / {renderDiagnostics.workers.postMessageMs.toFixed(1)} ms</b>
+      <span>DEM para workers · base / blocos / bytes estimados</span><b>{renderDiagnostics.workers.terrainBaseSends} / {renderDiagnostics.workers.terrainTileSends} / {(renderDiagnostics.workers.terrainBytesEstimated / 1048576).toFixed(1)} MiB</b>
       <span>FPS méd / mín</span><b>{renderDiagnostics.fpsAverage.toFixed(0)} / {renderDiagnostics.fpsMinimum.toFixed(0)}</b>
       <span>Frame médio / P95 / máx</span><b>{renderDiagnostics.frameTimeMs.toFixed(1)} / {renderDiagnostics.frameTimeP95Ms.toFixed(1)} / {renderDiagnostics.frameTimeMaxMs.toFixed(1)} ms</b>
       <span>Draw calls / frame</span><b>{renderDiagnostics.drawCallsPerFrame.toFixed(1)} <small>({renderDiagnostics.drawCalls} na janela)</small></b>
@@ -224,9 +230,9 @@ export function DebugPanel({ runtime, position, sector, mode, renderDiagnostics,
       <span>Dimensão da célula</span><b>{renderDiagnostics.cellSizeMeters} m</b>
     </div><svg viewBox="0 0 240 70" width="100%" height="70" role="img" aria-label="Histórico dos últimos 240 tempos de frame; linha amarela: 33 ms, vermelha: 100 ms" preserveAspectRatio="none" style={{ background: '#151b24' }}>
       <line x1="0" x2="240" y1="59" y2="59" stroke="#e6bf62" strokeWidth="1" /><line x1="0" x2="240" y1="36" y2="36" stroke="#e67870" strokeWidth="1" />
-      <polyline fill="none" stroke="#7bd5cb" strokeWidth="1.5" points={renderDiagnostics.frameHistory.samples.map((ms, index, all) => `${all.length < 2 ? 0 : index * 239 / (all.length - 1)},${Math.max(0, 70 - Math.min(ms, 160) * .34)}`).join(' ')} />
+      <polyline fill="none" stroke="#7bd5cb" strokeWidth="1.5" points={historyPoints} />
     </svg>
     {renderDiagnostics.frameHistory.spike && <p>Último pico: {renderDiagnostics.frameHistory.spike.ms.toFixed(0)} ms · {renderDiagnostics.frameHistory.spike.event ?? 'evento interno não identificado'} {renderDiagnostics.frameHistory.spike.cell ?? ''} {renderDiagnostics.frameHistory.spike.eventMs?.toFixed(1) ?? ''} ms</p>}
     </section>}
   </aside>
-}
+})

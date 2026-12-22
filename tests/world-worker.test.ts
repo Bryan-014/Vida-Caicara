@@ -5,7 +5,7 @@ import { DEFAULT_DIAGNOSTIC_LAYERS } from '../src/core/world/WorldDiagnostics'
 import { roadDisplayStyle } from '../src/core/world/MapData'
 import { createRoadSurfacePositions } from '../src/core/world/RoadGeometry'
 const input: RoadMeshInput={roads:[{id:'r',kind:'street',width:6,centerline:[[0,0],[20,0]]}],neighborhood:{buildings:[],water:[],junctions:new Set(),patches:[]},lod:'near',quality:'balanced',options:{...DEFAULT_DIAGNOSTIC_LAYERS,roadsDetailed:false,roadJunctions:false}}
-class FakeWorker { onmessage: ((e:{data:unknown})=>void)|null=null;onerror=null;sent:{id:number;terrain?:unknown;neighborhood?:unknown}[]=[];terminations=0;postMessage(value:{id:number;terrain?:unknown;neighborhood?:unknown}){this.sent.push(value)}terminate(){this.terminations++}finish(){this.onmessage?.({data:{id:this.sent.at(-1)!.id,result:[],cpuMs:1}})} }
+class FakeWorker { onmessage: ((e:{data:unknown})=>void)|null=null;onerror=null;sent:{id:number;terrainBase?:unknown;terrainTiles?:unknown;terrainTileKeys?:string[];neighborhood?:unknown}[]=[];terminations=0;postMessage(value:{id:number;terrainBase?:unknown;terrainTiles?:unknown;terrainTileKeys?:string[];neighborhood?:unknown}){this.sent.push(value)}terminate(){this.terminations++}finish(){this.onmessage?.({data:{id:this.sent.at(-1)!.id,result:[],cpuMs:1}})} }
 describe('road worker lifecycle',()=>{
  it('bounds concurrency, deduplicates an owner and discards obsolete results',()=>{
  const workers:FakeWorker[]=[];const pool=new WorldWorkerPool(()=>{const w=new FakeWorker();workers.push(w);return w as unknown as Worker},1)
@@ -54,17 +54,31 @@ describe('road worker lifecycle',()=>{
   expect(workers[0].sent).toHaveLength(2)
   pool.dispose()
  })
- it('sends reusable DEM and neighborhood context once per worker and version',()=>{
+ it('sends reusable DEM base once and only changed local tiles',()=>{
   const worker=new FakeWorker();const pool=new WorldWorkerPool(()=>worker as unknown as Worker,1)
-  pool.submit({},input,0,()=>{},()=>{},'dem-a');worker.finish()
-  pool.submit({},input,0,()=>{},()=>{},'dem-a');worker.finish()
-  pool.submit({},input,0,()=>{},()=>{},'dem-b');worker.finish()
+  const base={cols:2,rows:2,minEast:0,maxEast:1000,minNorth:-100,maxNorth:100,spacingX:1000,spacingY:200,resolutionMeters:1000,verticalDatum:'test',surfaceModel:'DTM' as const,source:'test',elevationMeters:[0,0,0,0],minElevation:0,maxElevation:0,detailTiles:new Map()}
+  const localInput={...input,terrain:base}
+  pool.submit({},localInput,0,()=>{},()=>{},'dem-a');worker.finish()
+  pool.submit({},localInput,0,()=>{},()=>{},'dem-a');worker.finish()
+  const tile={...base,minEast:0,maxEast:100,minNorth:-50,maxNorth:50,detailTiles:undefined}
+  base.detailTiles.set('0:0',tile)
+  base.detailTiles.set('99:99',{...tile,minEast:9900,maxEast:10000})
+  pool.submit({},localInput,0,()=>{},()=>{},'dem-b');worker.finish()
+  pool.submit({},localInput,0,()=>{},()=>{},'dem-b');worker.finish()
   expect(worker.sent[0]).toHaveProperty('neighborhood')
-  expect(worker.sent[0]).toHaveProperty('terrain')
+  expect(worker.sent[0]).toHaveProperty('terrainBase')
+  expect(worker.sent[0].terrainBase).not.toHaveProperty('detailTiles')
   expect(worker.sent[1]).not.toHaveProperty('neighborhood')
-  expect(worker.sent[1]).not.toHaveProperty('terrain')
-  expect(worker.sent[2]).toHaveProperty('terrain')
+  expect(worker.sent[1]).not.toHaveProperty('terrainBase')
+  expect(worker.sent[2]).not.toHaveProperty('terrainBase')
+  expect(worker.sent[2]).toHaveProperty('terrainTiles')
+  expect(worker.sent[2].terrainTileKeys).toEqual(['0:0'])
   expect(worker.sent[2]).not.toHaveProperty('neighborhood')
+  expect(worker.sent[3]).not.toHaveProperty('terrainTiles')
+  const workerTerrain={...(worker.sent[0].terrainBase as typeof base),detailTiles:new Map(worker.sent[2].terrainTiles as [string,typeof tile][])}
+  const full=prepareRoadMesh(localInput), local=prepareRoadMesh({...localInput,terrain:workerTerrain})
+  expect(local.map(layer=>Array.from(layer.positions))).toEqual(full.map(layer=>Array.from(layer.positions)))
+  expect(local.map(layer=>Array.from(layer.normals))).toEqual(full.map(layer=>Array.from(layer.normals)))
   pool.dispose()
  })
 })

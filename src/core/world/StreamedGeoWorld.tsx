@@ -7,7 +7,7 @@ import type { GameRuntime } from '../input/runtime'
 import type { MapSector, MapSectorLoadMetrics } from './MapData'
 import { sectorLocalBounds } from './MapData'
 import { validateMapSector } from './validateMapSector'
-import { distanceToResource, emptyStreamingRuntime, LOW_STREAM_BUDGET, selectStreamResources, validateStreamingManifest, WorldStreamCache, type StreamingManifest, type ResourcePayload } from './WorldStreaming'
+import { distanceToResource, emptyStreamingRuntime, LOW_STREAM_BUDGET, recordStreamingStage, selectStreamResources, validateStreamingManifest, WorldStreamCache, type StreamingManifest, type ResourcePayload } from './WorldStreaming'
 import { isWater, updateTeleportProgress, failTeleport, destinationFor } from './Teleport'
 import { loadPilotBuildingPage } from './BuildingPilotLoader'
 
@@ -16,14 +16,14 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
   sectorId: string; runtime: GameRuntime; onLoaded: (sector: MapSector | null) => void; onLoadMetrics?: (metrics: MapSectorLoadMetrics) => void
 }) {
   const [error, setError] = useState('')
-  const state = useRef<{ dem?: DemStreamCache; demRevision: number; base: MapSector; manifest: StreamingManifest; cache: WorldStreamCache; revision: number; published: boolean; frames: number; last: { x: number; z: number }; elapsed: number; publishElapsed: number; physicsKey: string } | null>(null)
+  const state = useRef<{ dem?: DemStreamCache; demRevision: number; base: MapSector; manifest: StreamingManifest; cache: WorldStreamCache; revision: number; published: boolean; frames: number; last: { x: number; z: number }; elapsed: number; publishElapsed: number; physicsKey: string; streamingSkipped: number } | null>(null)
   useEffect(() => {
     const controller = new AbortController()
     let cache: WorldStreamCache | undefined
     let dem: DemStreamCache | undefined
     const prefix = `/maps/streaming/${encodeURIComponent(sectorId)}/`
     const metrics: MapSectorLoadMetrics = { responseMs: 0, bodyReadMs: 0, jsonParseMs: 0, jsonBytes: 0 }
-    runtime.streaming = { ...emptyStreamingRuntime(), active: true,
+    runtime.streaming = { ...emptyStreamingRuntime(), active: true, stages: {}, deltaStats: { added: 0, removed: 0, lastBatch: 0, lastCells: 0 },
       publicationIntervalSeconds: runtime.debug.publicationIntervalSeconds ?? 1,
       publication: { count: 0, composeMs: 0, lastAt: 0, commits: 0, commitMs: 0, maxCommitMs: 0, recentCommitMs: 0 } }
     const read = async (path: string, signal: AbortSignal, maxBytes: number) => {
@@ -41,6 +41,7 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
       const data: unknown = JSON.parse(text)
       const parseMs = performance.now() - parseStarted
       metrics.jsonParseMs += parseMs
+      recordStreamingStage(runtime.streaming, 'jsonParse', parseMs)
       if (parseMs > 8) runtime.streaming.lastEvent = { name: `JSON.parse ${path}`, cell: runtime.streaming.cell, durationMs: parseMs, at: performance.now() }
       if (!controller.signal.aborted) onLoadMetrics?.({ ...metrics })
       return data
@@ -83,7 +84,7 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
         base.terrainTiles = []
       }
       const spawn = { x: base.spawn![0], z: -base.spawn![1] }
-      state.current = { dem, demRevision:-1, base, manifest, cache, revision: -1, published: false, frames: 0, last: spawn, elapsed: 1, publishElapsed: 1, physicsKey: "" }
+      state.current = { dem, demRevision:-1, base, manifest, cache, revision: -1, published: false, frames: 0, last: spawn, elapsed: 1, publishElapsed: 1, physicsKey: "", streamingSkipped: 0 }
       runtime.streaming.region = base.regionId
       const bounds = sectorLocalBounds(base)
       runtime.streaming.canEnter = (p, fly) => {
@@ -131,11 +132,21 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
       const ground=sampleTerrainSurfaceElevation(s.base.terrain,target.x,-target.z)
       target.y=ground+(target.y-target.ground);target.ground=ground
     }
-    s.cache.reconcile(selectStreamResources(s.manifest, p, velocity, Math.min(runtime.settings.visibilityDistanceMeters, 2200), preparationTarget, new Set([...s.cache.entries.values()].filter(e=>e.state === 'available').map(e=>e.resource.id)), {
-      altitude: Math.max(0, runtime.player.position.y),
-      preparationSeconds: runtime.vehicle.driving ? 4 : 2,
-    }))
-    s.cache.prepare()
+    const streamingRun = runtime.resources.run(clock.elapsedTime, () => {
+      const selectionStarted = performance.now()
+      const selected = selectStreamResources(s.manifest, p, velocity, Math.min(runtime.settings.visibilityDistanceMeters, 2200), preparationTarget, new Set([...s.cache.entries.values()].filter(e=>e.state === 'available').map(e=>e.resource.id)), {
+        altitude: Math.max(0, runtime.player.position.y),
+        preparationSeconds: runtime.vehicle.driving ? 4 : 2,
+      })
+      recordStreamingStage(runtime.streaming, 'pageSelection', performance.now() - selectionStarted)
+      const reconcileStarted = performance.now()
+      s.cache.reconcile(selected)
+      recordStreamingStage(runtime.streaming, 'pageReconcile', performance.now() - reconcileStarted)
+      const prepareStarted = performance.now()
+      s.cache.prepare()
+      recordStreamingStage(runtime.streaming, 'pagePrepare', performance.now() - prepareStarted)
+    }, !s.published || runtime.teleport.status === 'preparing' || s.streamingSkipped >= 2, 'streaming')
+    s.streamingSkipped = streamingRun ? 0 : s.streamingSkipped + 1
     if(target){
       const tp=runtime.teleport
       const inside=(bounds:[number,number,number,number])=>target.x>=bounds[0]&&target.x<=bounds[2]&&-target.z>=bounds[1]&&-target.z<=bounds[3]
@@ -163,8 +174,20 @@ export function StreamedGeoWorld({ sectorId, runtime, onLoaded, onLoadMetrics }:
         if (physicsChanged || !s.published) s.frames = 0
         s.physicsKey = physicsKey; s.publishElapsed = 0; s.published = true
         const composeStarted = performance.now()
-        onLoaded(s.cache.compose(s.base))
+        const composed = s.cache.compose(s.base)
+        const composedAt = performance.now()
+        recordStreamingStage(runtime.streaming, 'categoryCompose', composedAt - composeStarted)
+        const deltas = s.cache.deltas.drain()
+        const deltaStats = runtime.streaming.deltaStats
+        if (deltaStats) {
+          deltaStats.added += deltas.filter(delta => delta.kind === 'add').length
+          deltaStats.removed += deltas.filter(delta => delta.kind === 'remove').length
+          deltaStats.lastBatch = deltas.length
+          deltaStats.lastCells = new Set(deltas.map(delta => delta.record.cell)).size
+        }
+        onLoaded(composed)
         const finished = performance.now()
+        recordStreamingStage(runtime.streaming, 'publicationSetState', finished - composedAt)
         if (runtime.streaming.publication) { runtime.streaming.publication.count++; runtime.streaming.publication.composeMs += finished - composeStarted; runtime.streaming.publication.lastAt = finished }
         runtime.streaming.lastEvent = { name: 'publicação territorial / React', cell: runtime.streaming.cell, durationMs: finished - composeStarted, at: finished }
       }

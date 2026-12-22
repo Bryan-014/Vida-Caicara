@@ -1,4 +1,23 @@
 import type { RoadMeshInput, RoadMeshResult } from '../RoadMeshData'
+import type { MapTerrain } from '../MapData'
+const MAX_WORKER_DEM_TILES = 64
+function roadTerrainBase(terrain: MapTerrain): MapTerrain {
+  const { detailTiles: _detailTiles, surfacePositions: _surfacePositions, oceanMask: _oceanMask, ...base } = terrain
+  return base
+}
+function roadTerrainTiles(terrain: MapTerrain | undefined, roads: RoadMeshInput['roads']) {
+  const result: [string, MapTerrain][] = []
+  if (!terrain?.detailTiles || !roads.length) return result
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
+  for (const road of roads) for (const [x, y] of road.centerline) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x)
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y)
+  }
+  // Road surfaces, sidewalks and junction patches stay within this halo.
+  for (const [key, tile] of terrain.detailTiles) if (tile.maxEast >= minX - 100 && tile.minEast <= maxX + 100 &&
+    tile.maxNorth >= minY - 100 && tile.minNorth <= maxY + 100) result.push([key, tile])
+  return result
+}
 export function validRoadMeshResult(value: unknown): value is RoadMeshResult {
   return Array.isArray(value) && value.every(layer => layer && typeof layer.color === 'string' &&
     ['road','roadHex','roadPavers','roadConcrete','roadEarth','detail'].includes(layer.finish) &&
@@ -11,11 +30,13 @@ export class WorldWorkerPool {
   private nextId = 1
   private queue: Job[] = []
   private jobs = new Map<object, Job>()
-  private slots: { worker: Worker; job?: Job; firstResponse: boolean; terrainKey?: string; neighborhoods: Set<string> }[] = []
+  private slots: { worker: Worker; job?: Job; firstResponse: boolean; terrainBaseKey?: string; terrainTiles: Map<string, number>; neighborhoods: Set<string> }[] = []
   private identities = new WeakMap<object, number>()
   private nextIdentity = 1
   completed = 0; cpuMs = 0; transferredBytes = 0
   created = 0; terminated = 0; cancelled = 0; discarded = 0; queueWaitMs = 0; queueStarts = 0; postMessageMs = 0; firstResponseOverheadMs = 0
+  terrainBaseSends = 0; terrainTileSends = 0; terrainBytesEstimated = 0
+  responseDeliveryMs = 0; responseDeliveryMaxMs = 0; responseDeliveries = 0
   private meanJobMs = 0
   constructor(private factory: () => Worker, private concurrency = 2, private maxQueued = 64) {}
   private identity(value: object | undefined): number {
@@ -52,7 +73,7 @@ export class WorldWorkerPool {
     while (this.queue.length) {
       let slot = this.slots.find(item => !item.job)
       if (!slot && this.slots.length < this.concurrency) {
-        const worker = this.factory(); this.created++; slot = { worker, firstResponse: true, neighborhoods: new Set() }; this.slots.push(slot)
+        const worker = this.factory(); this.created++; slot = { worker, firstResponse: true, terrainTiles: new Map(), neighborhoods: new Set() }; this.slots.push(slot)
         const own = slot
         worker.onmessage = event => {
           const job = own.job
@@ -68,7 +89,9 @@ export class WorldWorkerPool {
           if (!job.cancelled) {
             if (event.data.error) job.reject(Error(event.data.error))
             else if (!validRoadMeshResult(event.data.result)) job.reject(Error(`Worker viário ${job.id}: buffers inválidos`))
-            else { this.completed++; this.cpuMs += event.data.cpuMs; this.transferredBytes += event.data.result.reduce((sum: number,l: RoadMeshResult[number])=>sum+l.positions.byteLength+l.normals.byteLength,0); job.resolve(event.data.result) }
+            else { this.completed++; this.cpuMs += event.data.cpuMs; this.transferredBytes += event.data.result.reduce((sum: number,l: RoadMeshResult[number])=>sum+l.positions.byteLength+l.normals.byteLength,0)
+              const deliveredAt = performance.now(); job.resolve(event.data.result)
+              const duration = performance.now() - deliveredAt; this.responseDeliveries++; this.responseDeliveryMs += duration; this.responseDeliveryMaxMs = Math.max(this.responseDeliveryMaxMs, duration) }
           }
           this.pump()
         }
@@ -83,18 +106,30 @@ export class WorldWorkerPool {
       slot.job.startedAt = performance.now(); this.queueWaitMs += slot.job.startedAt - slot.job.queuedAt; this.queueStarts++
       try {
         const job = slot.job
-        const terrainKey = `${this.identity(job.input.terrain)}:${job.demSignature}`
+        const terrainBaseKey = String(this.identity(job.input.terrain))
         const needsDetails = job.input.lod === 'near' && job.input.options.roadsDetailed
         const needsPatches = job.input.lod === 'near' && job.input.options.roadJunctions
         const neighborhoodKey = `${this.identity(job.input.neighborhood)}:${Number(needsDetails)}:${Number(needsPatches)}`
-        const sendTerrain = slot.terrainKey !== terrainKey
+        const sendTerrainBase = slot.terrainBaseKey !== terrainBaseKey
         const sendNeighborhood = !slot.neighborhoods.has(neighborhoodKey)
         const { roads, lod, quality, options, terrain, neighborhood } = job.input
-        const payload = { id: job.id, terrainKey, neighborhoodKey, input: { roads, lod, quality, options },
-          ...(sendTerrain ? { terrain } : {}),
+        if (sendTerrainBase) slot.terrainTiles.clear()
+        const activeTiles = roadTerrainTiles(terrain, roads)
+        const changedTiles = activeTiles.filter(([key, tile]) => slot.terrainTiles.get(key) !== this.identity(tile))
+        const payload = { id: job.id, terrainBaseKey, neighborhoodKey, input: { roads, lod, quality, options },
+          ...(sendTerrainBase ? { terrainBase: terrain ? roadTerrainBase(terrain) : undefined } : {}),
+          terrainTileKeys: activeTiles.map(([key]) => key),
+          ...(changedTiles.length ? { terrainTiles: changedTiles } : {}),
           ...(sendNeighborhood ? { neighborhood: { buildings: needsDetails ? neighborhood.buildings : [], water: needsDetails ? neighborhood.water : [], junctions: needsDetails ? neighborhood.junctions : new Set<string>(), patches: needsPatches ? neighborhood.patches : [] } } : {}) }
         const before = performance.now(); slot.worker.postMessage(payload); this.postMessageMs += performance.now() - before
-        if (sendTerrain) slot.terrainKey = terrainKey
+        if (sendTerrainBase && terrain) { this.terrainBaseSends++; this.terrainBytesEstimated += terrain.elevationMeters.length * 8 }
+        this.terrainTileSends += changedTiles.length
+        this.terrainBytesEstimated += changedTiles.reduce((bytes, [, tile]) => bytes + tile.elevationMeters.length * 8, 0)
+        slot.terrainBaseKey = terrainBaseKey
+        for (const [key, tile] of changedTiles) {
+          slot.terrainTiles.delete(key); slot.terrainTiles.set(key, this.identity(tile))
+          if (slot.terrainTiles.size > MAX_WORKER_DEM_TILES) slot.terrainTiles.delete(slot.terrainTiles.keys().next().value!)
+        }
         if (sendNeighborhood) { slot.neighborhoods.add(neighborhoodKey); if (slot.neighborhoods.size > 16) slot.neighborhoods.delete(slot.neighborhoods.values().next().value!) }
       }
       catch(error) { const job=slot.job;slot.job=undefined;this.jobs.delete(job.key);job.reject(error as Error) }
@@ -107,7 +142,9 @@ let pool: WorldWorkerPool | undefined
 let users = 0
 export function worldWorkerStats() { return { pending: pool?.pending ?? 0, completed: pool?.completed ?? 0, cpuMs: pool?.cpuMs ?? 0, transferredBytes: pool?.transferredBytes ?? 0,
   created: pool?.created ?? 0, terminated: pool?.terminated ?? 0, cancelled: pool?.cancelled ?? 0, discarded: pool?.discarded ?? 0,
-  queueWaitMs: pool?.queueWaitMs ?? 0, queueStarts: pool?.queueStarts ?? 0, postMessageMs: pool?.postMessageMs ?? 0, firstResponseOverheadMs: pool?.firstResponseOverheadMs ?? 0 } }
+  queueWaitMs: pool?.queueWaitMs ?? 0, queueStarts: pool?.queueStarts ?? 0, postMessageMs: pool?.postMessageMs ?? 0, firstResponseOverheadMs: pool?.firstResponseOverheadMs ?? 0,
+  terrainBaseSends: pool?.terrainBaseSends ?? 0, terrainTileSends: pool?.terrainTileSends ?? 0, terrainBytesEstimated: pool?.terrainBytesEstimated ?? 0,
+  responseDeliveries: pool?.responseDeliveries ?? 0, responseDeliveryMs: pool?.responseDeliveryMs ?? 0, responseDeliveryMaxMs: pool?.responseDeliveryMaxMs ?? 0 } }
 export function acquireWorldWorkers() {
   pool ??= new WorldWorkerPool(() => new Worker(new URL('./WorldWorker.ts', import.meta.url), { type: 'module' }))
   users++

@@ -21,3 +21,13 @@ it('spreads optional detail work and territorial publication across frames', () 
   expect(budget.run(2, () => 'structure')).toBeUndefined()
   expect(budget.run(3, () => 'detail', false, 'detail')?.value).toBe('detail')
 })
+
+it('coordinates page admission with geometry and publication while allowing urgent physics preparation', () => {
+  const budget = new PreparationBudget()
+  expect(budget.run(1, () => 'geometry')?.value).toBe('geometry')
+  expect(budget.run(1, () => 'pages', false, 'streaming')).toBeUndefined()
+  expect(budget.run(2, () => 'pages', false, 'streaming')?.value).toBe('pages')
+  expect(budget.run(2, () => 'publication', false, 'publication')).toBeUndefined()
+  expect(budget.run(3, () => 'geometry')?.value).toBe('geometry')
+  expect(budget.run(3, () => 'urgent pages', true, 'streaming')?.value).toBe('urgent pages')
+})

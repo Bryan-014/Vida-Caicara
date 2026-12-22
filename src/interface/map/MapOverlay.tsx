@@ -45,15 +45,35 @@ function MapSvg({ sector, player, orientation, layers, center, width, height, on
   onSelect?: (point: [number, number]) => void; destination?: [number, number] | null
   onZoom?: (delta: number) => void; compact?: boolean
 }) {
-  const bounds = sectorLocalBounds(sector)
-  const selected = useMemo(() => mapVisibleFeatures(sector,center,width,height), [sector,center[0],center[1],width,height])
-  const paths = useMemo(() => sectorPaths(selected), [selected])
-  const pois=useMemo(()=>layoutMapPois(selected.pointsOfInterest??[],width,compact),[selected.pointsOfInterest,width,compact])
-  const land=sector.cartographicLand
-  const ocean=sector.cartographicOcean
+  // The viewBox and player marker move continuously; territorial SVG paths
+  // only change when the selection crosses a coarse map cell or pages arrive.
+  const queryX = compact ? Math.floor(center[0] / 100) * 100 + 50 : center[0]
+  const queryY = compact ? Math.floor(center[1] / 100) * 100 + 50 : center[1]
+  const staticContent = useMemo(() => {
+    const bounds = sectorLocalBounds(sector)
+    const selected = mapVisibleFeatures(sector, [queryX, queryY], width + (compact ? 200 : 0), height + (compact ? 200 : 0))
+    const paths = sectorPaths(selected)
+    const pois = layoutMapPois(selected.pointsOfInterest ?? [], width, compact)
+    const poiRadius = width / (compact ? 90 : 230)
+    return <>
+      {sector.cartographicOcean?.map((rings,i)=><path key={`sea:${i}`} d={pathFromRings(rings)} fill="#438e96" fillRule="evenodd" />)}
+      {sector.cartographicLand?.map((rings,i)=><path key={`land:${i}`} d={pathFromRings(rings)} fill="#d8ccab" fillRule="evenodd" />)}
+      {layers.vegetation && paths.vegetation.map(({ area, d }) => <path key={`vegetation:${area.id}`} d={d} fill={areaDisplayColor(area.kind)} stroke="#648460" strokeWidth={width / 900} />)}
+      {layers.water && paths.water.map(({ area, d }) => <path key={`water:${area.id}`} d={d} fillRule="evenodd" fill={areaDisplayColor(area.kind, true)} stroke="#377f88" strokeWidth={width / 700} />)}
+      {layers.roads && paths.roads.map(({ road, d }) => {
+        const style = roadDisplayStyle(road.highway, road.kind, road.width, road.surface)
+        return <path key={`road:${road.id}`} d={d} fill="none" stroke={style.color} strokeWidth={style.width} strokeLinecap="round" strokeLinejoin="round" opacity={style.trail ? 0.85 : 1} />
+      })}
+      {layers.buildings && paths.buildings.map(({ building, d }) => <path key={`building:${building.id}`} d={d} fill={buildingDisplayColor(building.buildingType, building.id)} fillRule="evenodd" stroke="#9c715b" strokeWidth={width / 1000} />)}
+      {layers.pois && pois.map((poi) => <g key={`poi:${poi.id}`}>
+        <circle cx={mapCoordinateToSvg(poi.position)[0]} cy={mapCoordinateToSvg(poi.position)[1]} r={poiRadius} fill="#d78d4d" stroke="#fff4d9" strokeWidth={poiRadius * 0.28} />
+        {!compact && poi.name && width < bounds.width * 0.55 && <text x={mapCoordinateToSvg(poi.position)[0] + poiRadius * 1.5} y={mapCoordinateToSvg(poi.position)[1] - poiRadius} fontSize={poiRadius * 1.1} fill="#3e4943">{poi.name}</text>}
+      </g>)}
+      {!compact && sector.destinations?.map(d=><g key={d.id} pointerEvents="none"><circle cx={d.position[0]} cy={-d.position[1]} r={Math.max(width/280,70)} fill="#765c39" stroke="#f6eaca" strokeWidth={width/1200}/><text x={d.position[0]+width/170} y={-d.position[1]-width/240} fontSize={Math.max(width/75,180)} fontWeight="700" fill="#183b37" stroke="#f6eaca" strokeWidth={width/800} paintOrder="stroke">{d.name}</text></g>)}
+    </>
+  }, [sector, queryX, queryY, width, height, compact, layers])
   const viewBox = `${center[0] - width / 2} ${center[1] - height / 2} ${width} ${height}`
   const markerSize = width / (compact ? 18 : 85)
-  const poiRadius = width / (compact ? 90 : 230)
   const drag = useRef<{ x: number; y: number } | null>(null)
   const startPointer = useRef<{x:number;y:number} | null>(null)
   const dragged = useRef(false)
@@ -68,24 +88,9 @@ function MapSvg({ sector, player, orientation, layers, center, width, height, on
   return <svg className={compact ? 'map-svg map-svg-compact' : 'map-svg'} viewBox={viewBox} preserveAspectRatio="xMidYMid meet"
     onPointerDown={(event) => { if (onPan) { startPointer.current={x:event.clientX,y:event.clientY}; dragged.current=false; drag.current = { x: event.clientX, y: event.clientY }; event.currentTarget.setPointerCapture(event.pointerId) } }}
     onPointerMove={move} onPointerUp={(event) => { if (startPointer.current && !dragged.current && onSelect) onSelect(mapPointer(event.clientX,event.clientY,event.currentTarget.getBoundingClientRect(),center,width,height,orientation==='player'?player.yaw:0)); drag.current = null; startPointer.current=null }} onPointerCancel={() => { drag.current = null;startPointer.current=null;dragged.current=true }} onWheel={wheel}>
-    <rect x={center[0] - width} y={center[1] - height} width={width * 2} height={height * 2} fill={land?'#c5c6bb':'#e7dec7'} />
+    <rect x={center[0] - width} y={center[1] - height} width={width * 2} height={height * 2} fill={sector.cartographicLand?'#c5c6bb':'#e7dec7'} />
     <g transform={orientation === 'player' ? `translate(${center[0]} ${center[1]}) rotate(${-player.yaw * 180 / Math.PI}) translate(${-center[0]} ${-center[1]})` : undefined}>
-    {ocean?.map((rings,i)=><path key={`sea:${i}`} d={pathFromRings(rings)} fill="#438e96" fillRule="evenodd" />)}
-    {land?.map((rings,i)=><path key={`land:${i}`} d={pathFromRings(rings)} fill="#d8ccab" fillRule="evenodd" />)}
-
-
-      {layers.vegetation && paths.vegetation.map(({ area, d }) => <path key={`vegetation:${area.id}`} d={d} fill={areaDisplayColor(area.kind)} stroke="#648460" strokeWidth={width / 900} />)}
-      {layers.water && paths.water.map(({ area, d }) => <path key={`water:${area.id}`} d={d} fillRule="evenodd" fill={areaDisplayColor(area.kind, true)} stroke="#377f88" strokeWidth={width / 700} />)}
-      {layers.roads && paths.roads.map(({ road, d }) => {
-        const style = roadDisplayStyle(road.highway, road.kind, road.width, road.surface)
-        return <path key={`road:${road.id}`} d={d} fill="none" stroke={style.color} strokeWidth={style.width} strokeLinecap="round" strokeLinejoin="round" opacity={style.trail ? 0.85 : 1} />
-      })}
-      {layers.buildings && paths.buildings.map(({ building, d }) => <path key={`building:${building.id}`} d={d} fill={buildingDisplayColor(building.buildingType, building.id)} fillRule="evenodd" stroke="#9c715b" strokeWidth={width / 1000} />)}
-      {layers.pois && pois.map((poi) => <g key={`poi:${poi.id}`}>
-        <circle cx={mapCoordinateToSvg(poi.position)[0]} cy={mapCoordinateToSvg(poi.position)[1]} r={poiRadius} fill="#d78d4d" stroke="#fff4d9" strokeWidth={poiRadius * 0.28} />
-        {!compact && poi.name && width < bounds.width * 0.55 && <text x={mapCoordinateToSvg(poi.position)[0] + poiRadius * 1.5} y={mapCoordinateToSvg(poi.position)[1] - poiRadius} fontSize={poiRadius * 1.1} fill="#3e4943">{poi.name}</text>}
-      </g>)}
-      {!compact && sector.destinations?.map(d=><g key={d.id} pointerEvents="none"><circle cx={d.position[0]} cy={-d.position[1]} r={Math.max(width/280,70)} fill="#765c39" stroke="#f6eaca" strokeWidth={width/1200}/><text x={d.position[0]+width/170} y={-d.position[1]-width/240} fontSize={Math.max(width/75,180)} fontWeight="700" fill="#183b37" stroke="#f6eaca" strokeWidth={width/800} paintOrder="stroke">{d.name}</text></g>)}
+      {staticContent}
       {destination && <circle cx={destination[0]} cy={destination[1]} r={markerSize} fill="#ff5678" stroke="white" strokeWidth={markerSize/4} />}
       {layers.player && <g transform={`translate(${worldCoordinateToSvg(player)[0]} ${worldCoordinateToSvg(player)[1]}) rotate(${orientation === 'player' ? 0 : mapMarkerRotation(player.yaw) * 180 / Math.PI})`}>
         <circle r={markerSize * 1.15} fill="#284b46" opacity=".82" />

@@ -4,7 +4,7 @@ import { RegionalPanorama, PANORAMA_RANGE } from './world/RegionalPanorama'
 import { StreamedGeoWorld } from './world/StreamedGeoWorld'
 import { Canvas } from '@react-three/fiber'
 import { Physics, useRapier } from '@react-three/rapier'
-import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, Profiler, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import type { GameRuntime } from './input/runtime'
@@ -21,6 +21,7 @@ import { DEFAULT_DIAGNOSTIC_LAYERS, DEFAULT_DIAGNOSTIC_PHYSICS, type DiagnosticL
 import { consumeFrameTaskMetrics, resetFrameTaskMetrics } from './FrameTaskMetrics'
 import { FrameHistory, type FrameHistorySnapshot } from './world/FrameHistory'
 import { worldWorkerStats } from './world/workers/WorldWorkerPool'
+import { recordStreamingStage } from './world/WorldStreaming'
 import type { HlodStats } from './world/Hlod'
 import type { WorldStageListener } from './world/WorldStartup'
 
@@ -239,6 +240,7 @@ function TerritoryCommitProbe({ sector, startedAt, runtime }: { sector: MapSecto
     if (!p || !p.lastAt) return
     const duration = performance.now() - startedAt
     p.commits++; p.commitMs += duration; p.maxCommitMs = Math.max(p.maxCommitMs, duration); p.recentCommitMs = duration
+    recordStreamingStage(runtime.streaming, 'renderToLayoutWall', duration)
     if (duration > 8) runtime.streaming.lastEvent = { name: 'render até layout territorial', cell: runtime.streaming.cell, durationMs: duration, at: performance.now() }
   }, [sector, startedAt, runtime])
   return null
@@ -254,6 +256,11 @@ export const GameWorld = memo(function GameWorld({ runtime, mode, quality, pause
   const onSpatialStats = useCallback((stats: SpatialVisibilityStats) => { spatialStats.current = stats }, [])
   const onLoadMetrics = useCallback((metrics: MapSectorLoadMetrics) => { loadMetrics.current = metrics }, [])
   const acceptSector = useCallback((map: MapSector | null) => setSector(map), [])
+  const onTerritoryRender = useCallback((_id: string, _phase: string, actualDuration: number, _baseDuration: number, startTime: number, commitTime: number) => {
+    if (!runtime.streaming.active) return
+    recordStreamingStage(runtime.streaming, 'loadedMapReactRenderActive', actualDuration)
+    recordStreamingStage(runtime.streaming, 'loadedMapRenderToCommitWall', commitTime - startTime)
+  }, [runtime])
   const publishSector = useCallback((map: MapSector | null) => { acceptSector(map); onSectorChange?.(map); if (map) onStage?.('scene') }, [acceptSector, onSectorChange, onStage])
   useEffect(() => { onStage?.('graphics') }, [onStage])
   useEffect(() => {
@@ -281,7 +288,7 @@ export const GameWorld = memo(function GameWorld({ runtime, mode, quality, pause
       <RendererDiagnostics runtime={runtime} enabled={diagnosticsEnabled} profile={profile} spatialStats={spatialStats} loadMetrics={loadMetrics} onUpdate={onDiagnostics} />
       {worldMap === 'demo' ? <><group visible={demoVisualsVisible}><DemoWorld /></group><Player runtime={runtime} mode={mode} profiling={diagnosticsEnabled} /><FollowCamera runtime={runtime} mode={mode} profiling={diagnosticsEnabled} /></> : <>
         <color attach="background" args={['#a8d3d1']} />
-        {sector && <><CollisionDebug sector={sector} runtime={runtime} /><RegionalPanorama sectorId={sector.id} runtime={runtime} quality={quality} showTerrain={diagnosticLayers.terrain} showWater={diagnosticLayers.water} /><LoadedMap sector={sector} runtime={runtime} quality={quality} visibilityDistance={profile.maxDistance} frustumCullingEnabled={frustumCullingEnabled} onSpatialStats={onSpatialStats} layers={diagnosticLayers} physics={diagnosticPhysics} /><TerritoryCommitProbe sector={sector} startedAt={sectorRenderStartedAt} runtime={runtime} /><Player runtime={runtime} mode={mode} profiling={diagnosticsEnabled} spawn={sector.spawn ?? [(sector.bounds?.width ?? 0) / 2, (sector.bounds?.height ?? 0) / 2]} baseElevation={sector.spawnElevation ?? sampleTerrainElevation(sector.terrain, ...(sector.spawn ?? [0, 0])) ?? 0} minimumTerrainElevation={sector.terrain?.minElevation} /><FollowCamera runtime={runtime} mode={mode} profiling={diagnosticsEnabled} /></>}
+        {sector && <><CollisionDebug sector={sector} runtime={runtime} /><RegionalPanorama sectorId={sector.id} runtime={runtime} quality={quality} showTerrain={diagnosticLayers.terrain} showWater={diagnosticLayers.water} /><Profiler id="LoadedMap" onRender={onTerritoryRender}><LoadedMap sector={sector} runtime={runtime} quality={quality} visibilityDistance={profile.maxDistance} frustumCullingEnabled={frustumCullingEnabled} onSpatialStats={onSpatialStats} layers={diagnosticLayers} physics={diagnosticPhysics} /></Profiler><TerritoryCommitProbe sector={sector} startedAt={sectorRenderStartedAt} runtime={runtime} /><Player runtime={runtime} mode={mode} profiling={diagnosticsEnabled} spawn={sector.spawn ?? [(sector.bounds?.width ?? 0) / 2, (sector.bounds?.height ?? 0) / 2]} baseElevation={sector.spawnElevation ?? sampleTerrainElevation(sector.terrain, ...(sector.spawn ?? [0, 0])) ?? 0} minimumTerrainElevation={sector.terrain?.minElevation} /><FollowCamera runtime={runtime} mode={mode} profiling={diagnosticsEnabled} /></>}
       </>}
       {(worldMap === 'demo' || sector) && <FirstWorldFrame onStage={onStage} runtime={runtime} geographic={worldMap !== 'demo'} />}
     </Physics></Suspense>

@@ -13,13 +13,13 @@ import { WorldSession } from './WorldSession'
 import { GRAPHICS_PRESETS } from '../core/world/SpatialRendering'
 import type { RenderDiagnostics } from '../core/GameWorld'
 import { allVisualLayers, DEFAULT_DIAGNOSTIC_LAYERS, DEFAULT_DIAGNOSTIC_PHYSICS, setDiagnosticLayer, type DiagnosticLayers, type DiagnosticPhysics } from '../core/world/WorldDiagnostics'
-import { BENCHMARK_COLLECT_MS, BENCHMARK_REPETITIONS, BENCHMARK_WARMUP_MS, summarizeFrameRun, type FrameRun, type FrameSummary } from '../core/world/FrameBenchmark'
+import { BENCHMARK_COLLECT_MS, BENCHMARK_REPETITIONS, BENCHMARK_WARMUP_MS, captureValidity, summarizeFrameRun, type FrameRun, type FrameSummary } from '../core/world/FrameBenchmark'
 import { applyMovementScenario, MOVEMENT_SCENARIOS, movementDistance, movementProgressError, movementScenarioError, type MovementScenario } from '../core/world/MovementBenchmark'
 
-type BenchmarkSample = { at: number; position: { x: number; y: number; z: number }; speedKmh: number; altitude: number; cells: number; colliders: number; geometries: number; textures: number; heapMiB: number | null; workers: RenderDiagnostics['workers']; roadGeometryBuilds: number; buildingGeometryBuilds: number; roadGeometryMs: number; buildingGeometryMs: number; hlod: HlodStats; streaming: { loaded: number; preparing: number; unloaded: number; failed: number; pilot?: NonNullable<GameRuntime['streaming']['pilot']>; pilotTotals?: NonNullable<GameRuntime['streaming']['pilotTotals']>; pilotMeshIntegrations: number; publication?: NonNullable<GameRuntime['streaming']['publication']> } }
+type BenchmarkSample = { at: number; position: { x: number; y: number; z: number }; speedKmh: number; altitude: number; cells: number; colliders: number; geometries: number; textures: number; heapMiB: number | null; workers: RenderDiagnostics['workers']; roadGeometryBuilds: number; buildingGeometryBuilds: number; roadGeometryMs: number; buildingGeometryMs: number; hlod: HlodStats; streaming: { loaded: number; preparing: number; unloaded: number; failed: number; pilot?: NonNullable<GameRuntime['streaming']['pilot']>; pilotTotals?: NonNullable<GameRuntime['streaming']['pilotTotals']>; pilotMeshIntegrations: number; publication?: NonNullable<GameRuntime['streaming']['publication']>; stages?: NonNullable<GameRuntime['streaming']['stages']>; deltaStats?: NonNullable<GameRuntime['streaming']['deltaStats']> } }
 type BenchmarkEvent = { at: number; frameMs: number; name: string; cell: string; durationMs: number }
 type BenchmarkCapture = { phase: 'warmup' | 'collect'; phaseEndsAt: number; repetition: number; runs: FrameRun[]; current: FrameRun | null; lastFrame: number | null; latestStats: RenderDiagnostics | null; invalidReason: string; streamingObserved: boolean; scenario?: MovementScenario; samples: BenchmarkSample[]; events: BenchmarkEvent[]; lastEventAt: number; lastSampleAt: number }
-type BenchmarkExport = { context: Record<string, unknown>; runs: FrameSummary[]; raw: FrameRun[]; valid: boolean; invalidReason: string; samples?: BenchmarkSample[]; events?: BenchmarkEvent[] }
+type BenchmarkExport = { context: Record<string, unknown>; runs: FrameSummary[]; raw: FrameRun[]; valid: boolean; invalidReason: string; comparable: boolean; comparisonNote: string; samples?: BenchmarkSample[]; events?: BenchmarkEvent[] }
 function SettingsPanel({ settings, onChange, onClose }: { settings: GameSettings; onChange: (settings: GameSettings) => void; onClose: () => void }) {
   return <div className="modal-backdrop" onClick={onClose}><section className="panel settings-panel" onClick={(event) => event.stopPropagation()}>
     <div className="panel-top"><div><span className="eyebrow">PREFERÊNCIAS</span><h2>Configurações</h2></div><button className="icon-button" onClick={onClose} aria-label="Fechar">×</button></div>
@@ -51,6 +51,8 @@ export default function App() {
   const [debugOpen, setDebugOpen] = useState(false)
   const [mapSector, setMapSector] = useState<MapSector | null>(null)
   const [mapPlayer, setMapPlayer] = useState<MapPlayer>({ x: 0, y: 1.05, z: 2, yaw: 0 })
+  const [debugPosition, setDebugPosition] = useState<MapPlayer>({ x: 0, y: 1.05, z: 2, yaw: 0 })
+  const [debugVisualIntervalMs, setDebugVisualIntervalMs] = useState(500)
   const [renderDiagnostics, setRenderDiagnostics] = useState<RenderDiagnostics | null>(null)
   const [frustumCullingEnabled, setFrustumCullingEnabled] = useState(true)
   const [diagnosticLayers, setDiagnosticLayers] = useState<DiagnosticLayers>(DEFAULT_DIAGNOSTIC_LAYERS)
@@ -112,17 +114,28 @@ export default function App() {
   }, [settings.worldMap, runtime])
   useEffect(() => {
     if (screen === 'menu') return
-    const update = () => setMapPlayer({ ...runtime.player.position, yaw: runtime.vehicle.driving?runtime.vehicle.yaw:runtime.vehicle.driving?runtime.vehicle.yaw:runtime.camera.yaw })
+    let lastDebugUpdate = -Infinity
+    const update = () => {
+      const position = { ...runtime.player.position, yaw: runtime.vehicle.driving ? runtime.vehicle.yaw : runtime.camera.yaw }
+      setMapPlayer(position)
+      const now = performance.now()
+      if (debugOpen && now - lastDebugUpdate >= debugVisualIntervalMs) { setDebugPosition(position); lastDebugUpdate = now }
+    }
     update()
     const interval = window.setInterval(update, 100)
     return () => window.clearInterval(interval)
-  }, [screen, runtime])
+  }, [screen, runtime, debugOpen, debugVisualIntervalMs])
   const onSectorChange = useCallback((sector: MapSector | null) => setMapSector(sector), [])
+  const lastDebugDiagnosticsAt = useRef(-Infinity)
   const onRenderDiagnostics = useCallback((stats: RenderDiagnostics) => {
-    setRenderDiagnostics(stats)
     const capture = benchmarkRef.current
     if (capture) capture.latestStats = stats
-  }, [])
+    const now = performance.now()
+    if (debugOpen && now - lastDebugDiagnosticsAt.current >= debugVisualIntervalMs) {
+      setRenderDiagnostics(stats)
+      lastDebugDiagnosticsAt.current = now
+    }
+  }, [debugOpen, debugVisualIntervalMs])
   const onBenchmarkFrame = useCallback((now: number) => {
     const capture = benchmarkRef.current
     if (!capture) return
@@ -152,7 +165,9 @@ export default function App() {
         workers: { ...stats.workers }, roadGeometryBuilds: stats.roadGeometryBuilds, buildingGeometryBuilds: stats.buildingGeometryBuilds,
         roadGeometryMs: stats.roadGeometryMs, buildingGeometryMs: stats.buildingGeometryMs,
         hlod: { ...runtime.hlod.stats, lods: [...runtime.hlod.stats.lods] },
-        streaming: { loaded: runtime.streaming.loaded, preparing: runtime.streaming.preparing, unloaded: runtime.streaming.unloaded, failed: runtime.streaming.failed, pilot: runtime.streaming.pilot, pilotTotals: runtime.streaming.pilotTotals ? { ...runtime.streaming.pilotTotals } : undefined, pilotMeshIntegrations: runtime.streaming.pilotMeshIntegrations ?? 0, publication: runtime.streaming.publication ? { ...runtime.streaming.publication } : undefined } })
+        streaming: { loaded: runtime.streaming.loaded, preparing: runtime.streaming.preparing, unloaded: runtime.streaming.unloaded, failed: runtime.streaming.failed, pilot: runtime.streaming.pilot, pilotTotals: runtime.streaming.pilotTotals ? { ...runtime.streaming.pilotTotals } : undefined, pilotMeshIntegrations: runtime.streaming.pilotMeshIntegrations ?? 0, publication: runtime.streaming.publication ? { ...runtime.streaming.publication } : undefined,
+          stages: runtime.streaming.stages ? Object.fromEntries(Object.entries(runtime.streaming.stages).map(([name, stage]) => [name, { ...stage }])) : undefined,
+          deltaStats: runtime.streaming.deltaStats ? { ...runtime.streaming.deltaStats } : undefined } })
       capture.lastSampleAt = now
     }
     const spike = capture.latestStats?.frameHistory.spike
@@ -174,7 +189,7 @@ export default function App() {
     const runs = capture.runs.map(summarizeFrameRun)
     const distanceMeters = movementDistance(capture.samples)
     const progressError = capture.scenario ? movementProgressError(capture.scenario, distanceMeters) : null
-    const valid = runs.every(item => item.valid) && (!capture.scenario || capture.samples.length >= MOVEMENT_SCENARIOS[capture.scenario].seconds * .7) && !progressError
+    const { valid, comparable, comparisonNote, invalidReason } = captureValidity(runs, progressError, capture.samples.length, capture.scenario ? MOVEMENT_SCENARIOS[capture.scenario].seconds * .7 : 0)
     const canvas = document.querySelector('canvas')
     const context3d = canvas?.getContext('webgl2')
     const rendererInfo = context3d?.getExtension('WEBGL_debug_renderer_info')
@@ -187,7 +202,7 @@ export default function App() {
       streaming: { ...runtime.streaming }, loadingState: capture.streamingObserved ? 'streaming durante captura' : 'cenário estabilizado',
       teleportState: runtime.teleport.status, environment: 'browser gameplay', scenario: capture.scenario ?? 'A/B parado',
       scenarioSeconds: capture.scenario ? MOVEMENT_SCENARIOS[capture.scenario].seconds : 30, distanceMeters }
-    setBenchmarkSummary({ context, runs, raw: capture.runs, samples: capture.scenario ? capture.samples : undefined, events: capture.scenario ? capture.events : undefined, valid, invalidReason: valid ? '' : progressError || runs.map(item => item.reason).filter(Boolean).join('; ') || 'Amostras insuficientes' })
+    setBenchmarkSummary({ context, runs, raw: capture.runs, samples: capture.scenario ? capture.samples : undefined, events: capture.scenario ? capture.events : undefined, valid, invalidReason, comparable, comparisonNote })
     setBenchmarkStatus(valid ? 'Captura concluída' : 'Captura inválida · consulte o motivo')
     runtime.input.forward = 0; runtime.input.right = 0; runtime.input.sprint = false
     setBenchmarkActive(false); benchmarkRef.current = null
@@ -204,6 +219,11 @@ export default function App() {
     benchmarkRef.current = { phase: 'warmup', phaseEndsAt: performance.now() + BENCHMARK_WARMUP_MS, repetition: 1, runs: [], current: null, lastFrame: null, latestStats: null, invalidReason: '', streamingObserved: false, scenario: movementScenario, samples: [], events: [], lastEventAt: 0, lastSampleAt: 0 }
     setBenchmarkSummary(null); setBenchmarkActive(true); setBenchmarkStatus(`Aquecimento 5 s · ${MOVEMENT_SCENARIOS[movementScenario].label}`)
   }, [runtime, movementScenario])
+  const startSilentMovementBenchmark = useCallback(() => {
+    if (movementScenarioError(runtime, movementScenario)) { startMovementBenchmark(); return }
+    startMovementBenchmark()
+    setDebugOpen(false)
+  }, [runtime, movementScenario, startMovementBenchmark])
   const stopBenchmark = useCallback(() => {
     benchmarkRef.current = null; setBenchmarkActive(false); setBenchmarkStatus('Captura interrompida')
     runtime.input.forward = 0; runtime.input.right = 0; runtime.input.sprint = false
@@ -292,7 +312,14 @@ export default function App() {
   const startGame = () => { setSettingsOpen(false); setScreen('playing') }
   const resume = () => { setScreen('playing') }
   const pause = () => setScreen('paused')
-  const toggleCamera = () => setCameraMode((mode) => mode === 'third-person' ? 'first-person' : 'third-person')
+  const toggleCamera = useCallback(() => setCameraMode((mode) => mode === 'third-person' ? 'first-person' : 'third-person'), [])
+  const changeDiagnosticLayer = useCallback((layer: keyof DiagnosticLayers, enabled: boolean) => setDiagnosticLayers(current => setDiagnosticLayer(current, layer, enabled)), [])
+  const changeAllVisualLayers = useCallback((enabled: boolean) => setDiagnosticLayers(allVisualLayers(enabled)), [])
+  const changeDiagnosticPhysics = useCallback((setting: keyof DiagnosticPhysics, enabled: boolean) => setDiagnosticPhysics(current => ({ ...current, [setting]: enabled })), [])
+  const toggleFly = useCallback(() => { runtime.debug.fly = !runtime.debug.fly; runtime.debug.vertical = 0; setRuntimeRevision(revision => revision + 1) }, [runtime])
+  const changeSpeed = useCallback((speed: number) => { runtime.debug.speed = speed; setRuntimeRevision(revision => revision + 1) }, [runtime])
+  const changeMinimap = useCallback((visible: boolean) => { runtime.debug.minimapVisible = visible; setRuntimeRevision(revision => revision + 1) }, [runtime])
+  const requestTeleport = useCallback(() => { runtime.debug.teleportRequest++; setRuntimeRevision(revision => revision + 1) }, [runtime])
   const requestMouse = (event: PointerEvent<HTMLDivElement>) => {
     if (screen !== 'playing' || !worldReady || !(event.target instanceof HTMLCanvasElement)) return
     if (event.pointerType === 'mouse' && screen === 'playing' && !document.pointerLockElement) {
@@ -317,18 +344,15 @@ export default function App() {
       {mapSector && screen !== 'map' && <MiniMap sector={mapSector} player={mapPlayer} onOpen={() => setScreen('map')} visible={runtime.debug.minimapVisible} />}
       {screen === 'map' && mapSector && <FullMap runtime={runtime} sector={mapSector} player={{...runtime.player.position,yaw:runtime.vehicle.driving?runtime.vehicle.yaw:runtime.camera.yaw}} onClose={() => setScreen('playing')} onMapPreference={(patch)=>updateSettings({...settings,...patch})} />}
       {screen === 'playing' && <VehicleHud runtime={runtime}/>}
-      {screen === 'playing' && debugOpen && <DebugPanel runtime={runtime} position={mapPlayer} sector={mapSector} mode={cameraMode} renderDiagnostics={renderDiagnostics}
+      {screen === 'playing' && debugOpen && <DebugPanel runtime={runtime} position={debugPosition} sector={mapSector} mode={cameraMode} renderDiagnostics={renderDiagnostics}
         frustumCullingEnabled={frustumCullingEnabled} onFrustumCulling={setFrustumCullingEnabled}
-        diagnosticLayers={diagnosticLayers} onDiagnosticLayer={(layer, enabled) => setDiagnosticLayers((current) => setDiagnosticLayer(current, layer, enabled))}
-        onAllVisualLayers={(enabled) => setDiagnosticLayers(allVisualLayers(enabled))}
-        diagnosticPhysics={diagnosticPhysics} onDiagnosticPhysics={(setting, enabled) => setDiagnosticPhysics((current) => ({ ...current, [setting]: enabled }))}
+        diagnosticLayers={diagnosticLayers} onDiagnosticLayer={changeDiagnosticLayer}
+        onAllVisualLayers={changeAllVisualLayers}
+        diagnosticPhysics={diagnosticPhysics} onDiagnosticPhysics={changeDiagnosticPhysics}
         diagnosticDpr={diagnosticDpr} onDiagnosticDpr={setDiagnosticDpr}
         diagnosticShadowSize={diagnosticShadowSize} onDiagnosticShadowSize={setDiagnosticShadowSize}
-        benchmarkStatus={benchmarkStatus} benchmarkActive={benchmarkActive} benchmarkSummary={benchmarkSummary} onStartBenchmark={startBenchmark} onStartMovementBenchmark={startMovementBenchmark} onStopBenchmark={stopBenchmark} movementScenario={movementScenario} onMovementScenario={setMovementScenario} onExportBenchmark={exportBenchmark}
-        onFly={() => { runtime.debug.fly = !runtime.debug.fly; runtime.debug.vertical = 0; setRuntimeRevision((revision) => revision + 1) }}
-        onSpeed={(speed) => { runtime.debug.speed = speed; setRuntimeRevision((revision) => revision + 1) }}
-        onMinimap={(visible) => { runtime.debug.minimapVisible = visible; setRuntimeRevision((revision) => revision + 1) }}
-        onTeleport={() => { runtime.debug.teleportRequest++; setRuntimeRevision((revision) => revision + 1) }} onCamera={toggleCamera} />}
+        benchmarkStatus={benchmarkStatus} benchmarkActive={benchmarkActive} benchmarkSummary={benchmarkSummary} onStartBenchmark={startBenchmark} onStartMovementBenchmark={startMovementBenchmark} onStartSilentBenchmark={startSilentMovementBenchmark} onStopBenchmark={stopBenchmark} movementScenario={movementScenario} onMovementScenario={setMovementScenario} onExportBenchmark={exportBenchmark} visualIntervalMs={debugVisualIntervalMs} onVisualIntervalMs={setDebugVisualIntervalMs}
+        onFly={toggleFly} onSpeed={changeSpeed} onMinimap={changeMinimap} onTeleport={requestTeleport} onCamera={toggleCamera} />}
       {screen === 'paused' && <div className="modal-backdrop pause-backdrop"><section className="panel pause-panel"><span className="eyebrow">MATINHOS · SUA JORNADA</span><h2>Em pausa</h2><p>Respire fundo. O mar fica por aqui.</p><button className="primary-button" onClick={resume}><span>Continuar</span><span>→</span></button><button className="text-button" onClick={() => { setScreen('menu'); document.exitPointerLock?.() }}>Voltar ao menu principal <span>↗</span></button><button className="text-button" onClick={() => setSettingsOpen(true)}>Configurações <span>＋</span></button></section></div>}
     </div>}
     {settingsNotice && screen === 'menu' && <div className="settings-notice" role="status">{settingsNotice}<button className="icon-button" aria-label="Fechar aviso" onClick={() => setSettingsNotice('')}>×</button></div>}

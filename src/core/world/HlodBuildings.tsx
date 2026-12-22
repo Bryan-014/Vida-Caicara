@@ -10,6 +10,7 @@ import { sampleTerrainElevation } from './MapData'
 import { buildingGeometryLayers, buildingFacadeMatrices, selectFacadeMatrices, BuildingFacadeDetails, type BuildingFacadeMatrices } from './GeoWorld'
 import { WORLD_OVERRIDES } from '../../world/overrides'
 import { HlodResourceCache } from './HlodResources'
+import { recordStreamingStage } from './WorldStreaming'
 import { pilotMeshForGroup } from './Vcbm1'
 import { buildingBaseColor, buildingStructureKey, dominantBuildingColor, emptyHlodStats, hlodProfile, HLOD_RULES, selectBuilding, type BuildingLod, type BuildingRenderMode, type PreparedBuilding, type UrbanGroup } from './Hlod'
 
@@ -63,9 +64,11 @@ const EMPTY: Selection = { near: [], boxes: [], roofs: [], proxies: [], signatur
 const COLORS = ['#63cb85', '#dfca72', '#d88b59', '#a273cf']
 const hasRoof = (building: MapBuilding) => !building.holes?.length && !['flat', 'skillion', 'sawtooth'].includes(building.roofShape ?? '')
   && (building.roofShape === 'gabled' || ['house', 'detached', 'semidetached_house', 'residential', 'apartments', 'bungalow'].includes(building.buildingType ?? ''))
-export function HlodBuildings({ sector, runtime, quality, visibilityDistance, frustumCullingEnabled, visible, shadows }: {
+export const HlodBuildings = memo(function HlodBuildings({ sector, runtime, quality, visibilityDistance, frustumCullingEnabled, visible, shadows }: {
   sector: MapSector; runtime: GameRuntime; quality: GraphicsQuality; visibilityDistance: number; frustumCullingEnabled: boolean; visible: boolean; shadows: boolean
 }) {
+  useLayoutEffect(() => { if (runtime.streaming.active) recordStreamingStage(runtime.streaming, 'hlodCommittedRender', 0) })
+  useEffect(() => { if(runtime.streaming.active)recordStreamingStage(runtime.streaming,'hlodMount',0);return()=>{if(runtime.streaming.active)recordStreamingStage(runtime.streaming,'hlodUnmount',0)} }, [runtime])
   const { camera, gl, size } = useThree()
   const committed = useRef<UrbanSnapshot | undefined>(undefined)
   const snapshot = useMemo(() => updateUrbanSnapshot(committed.current, sector.buildings, WORLD_OVERRIDES[sector.id]), [sector.buildings, sector.id])
@@ -288,7 +291,10 @@ export function HlodBuildings({ sector, runtime, quality, visibilityDistance, fr
     {selection.near.map(n => <NearBuildings key={n.key} item={n} shadows={shadows} tint={runtime.hlod.options.regions} simple={selection.mode === 'structure'} />)}
     <Volumes items={selection.boxes} onMatrices={ms => { matrixMs.current += ms }} /><Volumes items={selection.roofs} onMatrices={ms => { matrixMs.current += ms }} /><Volumes items={selection.proxies} onMatrices={ms => { matrixMs.current += ms }} />
   </group>
-}
+}, (previous, next) => previous.sector.id === next.sector.id && previous.sector.buildings === next.sector.buildings &&
+  previous.sector.terrain === next.sector.terrain && previous.runtime === next.runtime && previous.quality === next.quality &&
+  previous.visibilityDistance === next.visibilityDistance && previous.frustumCullingEnabled === next.frustumCullingEnabled &&
+  previous.visible === next.visible && previous.shadows === next.shadows)
 /** Temporary occupation contract: one low volume per leaf, replaced by geographic tiles in 03.6. */
 function occupationProxy(group: UrbanGroup, discarded: PreparedBuilding[], sector: MapSector, color = '#a79782'): Instance {
   const x = discarded.reduce((s, p) => s + p.x, 0) / discarded.length, z = discarded.reduce((s, p) => s + p.z, 0) / discarded.length

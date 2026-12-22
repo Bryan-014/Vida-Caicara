@@ -1,13 +1,16 @@
 import type { DemPage } from './DemStreaming'
 import type { MapSector } from './MapData'
+import { TerritoryDeltaRegistry } from './TerritoryDeltas'
 
 export const STREAM_CATEGORIES = ['buildings', 'roads', 'vegetation', 'pointsOfInterest'] as const
 export type StreamCategory = typeof STREAM_CATEGORIES[number]
 export interface StreamResource {
-  id: string; cell: string; category: StreamCategory; path: string; bytes: number; count: number
+  id: string; cell: string; category: StreamCategory; path: string; bytes: number; count: number; sha256?: string
   bounds: [number, number, number, number]
 }
 export interface StreamingManifest {
+  sourceSha256?: string
+  treePilot?: { version: 1; seed: 'fnv1a-lcg-v1'; sourceSha256: string }
   terrainPages?: DemPage[]
   sectors?: Array<{id:string;regionId:string;bounds:[number,number,number,number];neighbors:string[]}>
   version: 1; sectorId: string; regionId: string; coordinateSystem: 'EPSG:31982'
@@ -17,7 +20,7 @@ export interface StreamingManifest {
 export type ResourceState = 'unloaded' | 'requested' | 'loading' | 'preparing' | 'available' | 'failed'
 export interface StreamBudget { resources: number; estimatedBytes: number; concurrent: number; preparationsPerTick: number; preparationMs?: number }
 export const LOW_STREAM_BUDGET: StreamBudget = { resources: 72, estimatedBytes: 24 * 1024 * 1024, concurrent: 2, preparationsPerTick: 4, preparationMs: 3 }
-export type ResourcePayload = { category: StreamCategory; features: MapSector[StreamCategory] }
+export type ResourcePayload = { category: StreamCategory; features: MapSector[StreamCategory]; treePilot?: { version: 1; positions: [number, number][] } }
 export interface StreamEntry { resource: StreamResource; state: ResourceState; payload?: ResourcePayload; controller?: AbortController; error?: string; attempts?: number; retryAt?: number }
 export function validateStreamingManifest(value: unknown, expectedId: string): asserts value is StreamingManifest {
   const m = value as StreamingManifest
@@ -29,9 +32,11 @@ export function validateStreamingManifest(value: unknown, expectedId: string): a
   for (const r of m.resources) {
     if (!r || typeof r.id !== 'string' || ids.has(r.id) || typeof r.cell !== 'string' || !STREAM_CATEGORIES.includes(r.category) || !path(r.path) ||
         !Number.isInteger(r.bytes) || r.bytes <= 0 || !Number.isInteger(r.count) || r.count < 0 ||
+        (r.sha256 !== undefined && !/^[a-f0-9]{64}$/.test(r.sha256)) ||
         !Array.isArray(r.bounds) || r.bounds.length !== 4 || !r.bounds.every(Number.isFinite) || r.bounds[0] > r.bounds[2] || r.bounds[1] > r.bounds[3]) throw Error('Recurso territorial inválido')
     ids.add(r.id)
   }
+  if (m.treePilot && (m.treePilot.version !== 1 || m.treePilot.seed !== 'fnv1a-lcg-v1' || m.treePilot.sourceSha256 !== m.sourceSha256)) throw Error('Piloto de vegetação incompatível')
 }
 export function distanceToResource(r: StreamResource, p: { x: number; z: number }) {
   const [x0, n0, x1, n1] = r.bounds
@@ -62,9 +67,12 @@ export class WorldStreamCache {
   private desired = new Set<string>()
   private pending = 0
   private disposed = false
-  private composed = new Map<StreamCategory, { payloads: ResourcePayload[]; features: unknown[] }>()
+  readonly deltas: TerritoryDeltaRegistry
+  private treePilotActive: boolean
   constructor(manifest: StreamingManifest, readonly budget: StreamBudget, private load: (r: StreamResource, signal: AbortSignal) => Promise<ResourcePayload>) {
     for (const n of Object.values(budget)) if (!Number.isFinite(n) || n <= 0) throw Error('Orçamento territorial inválido')
+    this.treePilotActive = manifest.treePilot?.version === 1
+    this.deltas = new TerritoryDeltaRegistry(manifest.resources, manifest.sourceSha256 ?? String(manifest.version), manifest.treePilot?.sourceSha256)
     this.entries = new Map(manifest.resources.map(resource => [resource.id, { resource, state: 'unloaded' }]))
   }
   reconcile(priority: string[]) {
@@ -94,6 +102,7 @@ export class WorldStreamCache {
       Promise.resolve().then(() => this.load(e.resource, controller.signal)).then(payload => {
         if (this.disposed || controller.signal.aborted || e.controller !== controller) return
         if (payload.category !== e.resource.category || !Array.isArray(payload.features) || payload.features.length !== e.resource.count) throw Error('Conteúdo territorial incompatível')
+        if (this.treePilotActive && e.resource.category === 'vegetation' && (payload.treePilot?.version !== 1 || !Array.isArray(payload.treePilot.positions) || !payload.treePilot.positions.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite)))) throw Error('Página de árvores incompatível')
         e.payload = payload; e.state = 'preparing'; e.error = undefined; e.retryAt = undefined
       }).catch(error => {
         if (!controller.signal.aborted && e.controller === controller && !this.disposed) { e.state = 'failed'; e.error = String(error); e.retryAt = performance.now() + Math.min(8000, 1000 * 2 ** ((e.attempts ?? 1) - 1)); this.revision++ }
@@ -106,11 +115,11 @@ export class WorldStreamCache {
     for (const id of this.desired) {
       if (count >= this.budget.preparationsPerTick || count > 0 && performance.now() - started >= (this.budget.preparationMs ?? Infinity)) break
       const e = this.entries.get(id)!
-      if (e.state === 'preparing') { e.state = 'available'; this.revision++; count++ }
+      if (e.state === 'preparing') { e.state = 'available'; this.deltas.add(e.resource, e.payload!); this.revision++; count++ }
     }
   }
   private release(e: StreamEntry) {
-    this.composed.delete(e.resource.category)
+    if (e.state === 'available') this.deltas.remove(e.resource.id)
     e.controller?.abort(); e.controller = undefined; e.payload = undefined; e.error = undefined; e.attempts = undefined; e.retryAt = undefined; e.state = 'unloaded'; this.revision++
   }
   collisionDataReady(position: { x: number; z: number }) {
@@ -119,12 +128,9 @@ export class WorldStreamCache {
   compose(base: MapSector): MapSector {
     const result = { ...base }
     for (const category of STREAM_CATEGORIES) {
-      const payloads = [...this.entries.values()].filter(e => e.state === 'available' && e.resource.category === category).map(e => e.payload!)
-      const old = this.composed.get(category)
-      const same = old && old.payloads.length === payloads.length && payloads.every((p, i) => p === old.payloads[i])
-      const value = same ? old : { payloads, features: payloads.flatMap<unknown>(p => p.features ?? []) }
-      this.composed.set(category, value)
+      const value = this.deltas.category(category)
       Object.assign(result, { [category]: value.features })
+      if (category === 'vegetation' && this.treePilotActive) result.preparedTrees = value.trees
     }
     return result
   }
@@ -139,7 +145,7 @@ export class WorldStreamCache {
       requests: this.pending,
     }
   }
-  dispose() { this.disposed = true; this.desired.clear(); this.composed.clear(); for (const e of this.entries.values()) this.release(e) }
+  dispose() { this.disposed = true; this.desired.clear(); for (const e of this.entries.values()) this.release(e); this.deltas.clear() }
 }
 
 export interface StreamingRuntime {
@@ -152,7 +158,15 @@ export interface StreamingRuntime {
   pilotMeshIntegrations?: number
   publicationIntervalSeconds?: number
   publication?: { count: number; composeMs: number; lastAt: number; commits: number; commitMs: number; maxCommitMs: number; recentCommitMs: number }
+  stages?: Record<string, { count: number; totalMs: number; maxMs: number; lastMs: number }>
+  deltaStats?: { added: number; removed: number; lastBatch: number; lastCells: number }
   canEnter?: (p: { x: number; z: number }, fly: boolean) => boolean
 }
 export const emptyStreamingRuntime = (): StreamingRuntime => ({ active: false, loaded: 0, preparing: 0, unloaded: 0, failed: 0, estimatedBytes: 0, requests: 0, region: '', cell: '', preparationMs: 0, gateReason:'', roadReady:new Set() })
+export function recordStreamingStage(streaming: StreamingRuntime, name: string, durationMs: number) {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return
+  const stages = streaming.stages ??= {}
+  const stage = stages[name] ??= { count: 0, totalMs: 0, maxMs: 0, lastMs: 0 }
+  stage.count++; stage.totalMs += durationMs; stage.maxMs = Math.max(stage.maxMs, durationMs); stage.lastMs = durationMs
+}
 

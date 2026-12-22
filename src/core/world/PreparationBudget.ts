@@ -18,9 +18,10 @@ export class PreparationBudget {
   let active=true
   return()=>{if(!active)return;active=false;for(const k of Object.keys(c) as (keyof ResourceCost)[])this.used[k]-=c[k]}
  }
- run<T>(frame:number,create:()=>T,teleport=false,stage: 'geometry'|'collider'|'detail'|'publication'='geometry'):{value:T}|undefined{
+ run<T>(frame:number,create:()=>T,teleport=false,stage: 'geometry'|'collider'|'detail'|'publication'|'streaming'='geometry'):{value:T}|undefined{
   if(frame!==this.frame){this.frame=frame;this.jobs=0;this.colliderJobs=0;this.publicationJobs=0;this.milliseconds=0}
   if(stage==='publication' && (this.jobs>0 || this.publicationJobs>0))return undefined
+  if(stage==='streaming' && !teleport && (this.jobs>0 || this.publicationJobs>0))return undefined
   if(stage==='detail' && (this.publicationJobs>0 || this.jobs>=1))return undefined
   if(stage==='geometry' && this.publicationJobs>0)return undefined
   if(stage==='collider' && this.colliderJobs>=1)return undefined

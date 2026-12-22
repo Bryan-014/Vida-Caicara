@@ -7,11 +7,17 @@ export interface RoadNeighborhood {
   junctions: Set<string>
   patches: RoadJunction[]
   sourceArrays: object[]
+  ownSources: [object, object, object]
   patchKeys: string
 }
 
 /** Bounded 3×3 cell lookup; a shared node patch belongs to one road cell only. */
 export function buildRoadNeighborhoods(cells: WorldCell[], previous?: Map<string, RoadNeighborhood>): Map<string, RoadNeighborhood> {
+  // Vegetation, POI and tree changes do not affect roads or their obstacles.
+  if (previous?.size === cells.length && cells.every(cell => {
+    const old = previous.get(cell.id)
+    return old && old.ownSources[0] === cell.buildings && old.ownSources[1] === cell.water && old.ownSources[2] === cell.roads
+  })) return previous
   const byGrid = new Map(cells.map(cell => [cell.id, cell]))
   const allJunctions = buildRoadJunctions(cells.flatMap(cell => cell.roads))
   const keySet = new Set(allJunctions.map(node => node.key))
@@ -52,7 +58,7 @@ export function buildRoadNeighborhoods(cells: WorldCell[], previous?: Map<string
       buildings: nearby.flatMap(neighbor => neighbor.buildings),
       water: nearby.flatMap(neighbor => neighbor.water),
       junctions: relevant,
-      patches, sourceArrays, patchKeys,
+      patches, sourceArrays, ownSources: [cell.buildings, cell.water, cell.roads], patchKeys,
     })
   }
   return result
